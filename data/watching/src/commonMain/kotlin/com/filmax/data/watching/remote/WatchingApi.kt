@@ -18,18 +18,18 @@ import io.ktor.http.Parameters
 @Suppress("TooManyFunctions")
 internal class WatchingApi(private val client: HttpClient) {
     suspend fun getWatchingList(type: WatchingListType, subscribed: Boolean): WatchingListResponseDto =
-        client.get("api/v1/watching/${type.apiValue}") {
+        client.get("v1/watching/${type.apiValue}") {
             parameter("subscribed", if (subscribed) 1 else 0)
         }.body()
 
     suspend fun getHistoryList(page: Int = 1, perPage: Int? = null): HistoryListResponseDto =
-        client.get("api/v1/history") {
+        client.get("v1/history") {
             parameter("page", page)
             perPage?.let { parameter("perpage", it) }
         }.body()
 
     suspend fun saveProgress(id: Int, video: Int, time: Int) {
-        client.get("api/v1/watching/marktime") {
+        client.get("v1/watching/marktime") {
             parameter("id", id)
             parameter("video", video)
             parameter("time", time)
@@ -37,7 +37,7 @@ internal class WatchingApi(private val client: HttpClient) {
     }
 
     suspend fun saveProgressSerial(id: Int, season: Int, video: Int, time: Int) {
-        client.get("api/v1/watching/marktime") {
+        client.get("v1/watching/marktime") {
             parameter("id", id)
             parameter("season", season)
             parameter("video", video)
@@ -46,10 +46,10 @@ internal class WatchingApi(private val client: HttpClient) {
     }
 
     suspend fun toggleWatched(id: Int): ToggleWatchedResponseDto =
-        client.get("api/v1/watching/toggle") { parameter("id", id) }.body()
+        client.get("v1/watching/toggle") { parameter("id", id) }.body()
 
     suspend fun markWatched(id: Int, season: Int, video: Int) {
-        client.get("api/v1/watching/toggle") {
+        client.get("v1/watching/toggle") {
             parameter("id", id)
             if (season > 0) parameter("season", season)
             parameter("video", video)
@@ -58,14 +58,14 @@ internal class WatchingApi(private val client: HttpClient) {
     }
 
     suspend fun toggleWatchlist(id: Int): ToggleWatchlistResponseDto =
-        client.get("api/v1/watching/togglewatchlist") {
+        client.get("v1/watching/togglewatchlist") {
             parameter("id", id)
             // A retry can undo a successful mutation when only its response was lost.
             retry { maxRetries = 0 }
         }.body()
 
     suspend fun clearItemHistory(id: Int) {
-        client.post("api/v1/history/clear-for-item") { parameter("id", id) }
+        client.post("v1/history/clear-for-item") { parameter("id", id) }
     }
 
     suspend fun getNotifications(): NotificationsDto =

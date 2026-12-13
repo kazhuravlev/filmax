@@ -28,7 +28,7 @@ suspend inline fun <T> safeRequest(crossinline block: suspend () -> T): RequestR
     } catch (error: Throwable) {
         val failure = RequestResult.Error.of(error)
         ErrorReporting.reporter.reportRequestFailure(failure.kind, error)
-        if (failure.kind == AppError.Offline || failure.kind == AppError.Timeout) {
+        if (failure.kind == AppError.Offline || failure.kind == AppError.Timeout || failure.kind == AppError.Server) {
             ConnectionFailures.handler.onConnectionFailure()
         }
         failure

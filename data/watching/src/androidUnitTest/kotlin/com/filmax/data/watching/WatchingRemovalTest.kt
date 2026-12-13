@@ -62,9 +62,9 @@ class WatchingRemovalTest {
         }
         val clear = engine.requestHistory[1]
         assertEquals(HttpMethod.Post, clear.method)
-        assertEquals("/api/v1/history/clear-for-item", clear.url.encodedPath)
+        assertEquals("/v1/history/clear-for-item", clear.url.encodedPath)
         assertEquals("42", clear.url.parameters["id"])
-        assertEquals("/api/v1/watching/movies", engine.requestHistory.last().url.encodedPath)
+        assertEquals("/v1/watching/movies", engine.requestHistory.last().url.encodedPath)
     }
 
     @Test

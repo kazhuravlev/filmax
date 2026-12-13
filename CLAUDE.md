@@ -209,9 +209,15 @@ section current when you learn something new about the backend or the platform.
   query params and JSON bodies; the HTTP logger masks them. Refresh: 4xx (`invalid_grant`) means
   logout, transient errors keep the session. Any 401 on a fresh device login may just mean the
   token cache was empty at startup.
-- **Hosts and CDNs**: primary API host is `smarttvcdn`, mirrors are health-checked with an
-  endpoint that answers 401 without a token (v1 wrongly accepted 404). Automatic failover is not
-  persisted across restarts; manual selection is. Stream variants `hls4 → hls → http` sit on
+- **Hosts and CDNs**: the API lives on the official mirrors `api.boramoraboom.ru` (primary),
+  `api.srvkp.com`, `api.service-kp.com` with paths `/v1/…` and `/oauth2/device`; web proxies
+  (`kpapp.link/api`) expose the same tree under an `/api` prefix, so a host entry is a base URL
+  and request paths never start with `api/`. The former third-party proxy `smarttvcdn.online`
+  lapsed in Dec 2026 and is a parked domain — never add it back (old builds still send tokens
+  there). On an Offline/Timeout/Server failure all hosts are probed in parallel with an endpoint
+  that answers 401 without a token; the first to answer wins (a parked domain or wrong prefix
+  answers 404). The backend itself sometimes answers 502 or takes 5–12 s on every mirror at once.
+  Automatic failover is not persisted across restarts; manual selection is. Stream variants `hls4 → hls → http` sit on
   different CDN hosts and some are DPI/SNI-blocked, so a source error triggers the next variant.
   CDN links live well over 45 s (the speculative-prefetch adoption window). Trailer URLs are
   temporary `.m3u8` with an expiring token. HLS `NAME` carries only a language code; real audio
