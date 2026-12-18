@@ -25,6 +25,10 @@ import com.filmax.core.domain.cache.ItemDetailsCache
 import com.filmax.core.domain.cache.NetworkStats
 import com.filmax.core.domain.cache.TechOverlaySettings
 import com.filmax.core.domain.cache.TitleBackgroundFetcher
+import com.filmax.core.domain.cache.VideoCacheRepository
+import com.filmax.core.domain.cache.VideoCacheStats
+import com.filmax.core.domain.cache.VideoDownloadState
+import com.filmax.core.domain.cache.VideoDownloadStatus
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 import java.util.Locale
@@ -44,6 +48,9 @@ fun TechOverlay() {
     val imageProgress by imagePrefetcher.progress.collectAsState()
     val itemCacheCount by itemCache.count.collectAsState()
     val imageCacheStats by imageCache.stats.collectAsState()
+    val videoCache: VideoCacheRepository = koinInject()
+    val videoStats by videoCache.stats.collectAsState()
+    val downloads by videoCache.downloads.collectAsState()
 
     var speedLabel by remember { mutableStateOf("0 КБ/с") }
     var throttled by remember { mutableStateOf(ImagePrefetchThrottle.shouldThrottle) }
@@ -70,29 +77,45 @@ fun TechOverlay() {
     Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
+                .align(Alignment.TopEnd)
                 .padding(OverlayPadding),
+            horizontalAlignment = Alignment.End,
         ) {
             OverlayLine(
-                "тайтлы: очередь ${titleProgress.remaining} · скачано ${titleProgress.downloaded} " +
-                    "· в кэше $itemCacheCount/$ITEM_CACHE_MAX_ENTRIES",
+                "тайтлы ${titleProgress.remaining}→${titleProgress.downloaded}" +
+                    " · $itemCacheCount/$ITEM_CACHE_MAX_ENTRIES",
             )
             OverlayLine(
-                "картинки: очередь ${imageProgress.remaining} · скачано ${imageProgress.downloaded} " +
-                    String.format(Locale.US, "· диск %.0f/%.0f МБ", usedMb, maxMb),
+                "картинки ${imageProgress.remaining}→${imageProgress.downloaded}" +
+                    String.format(Locale.US, " · %.0f/%.0f МБ", usedMb, maxMb),
             )
-            OverlayLine(
-                "сеть: скорость $speedLabel · троттлинг " +
-                    formatThrottle(throttled, playbackActive, cooldownRemainingMillis),
-            )
+            OverlayLine("сеть $speedLabel · ${formatThrottle(throttled, playbackActive, cooldownRemainingMillis)}")
+            OverlayLine(videoLine(downloads, videoStats))
         }
     }
 }
 
 private fun formatThrottle(throttled: Boolean, playbackActive: Boolean, cooldownMillis: Long): String = when {
-    !throttled -> "нет"
-    playbackActive -> "да · плеер"
-    else -> "да · кулдаун ${(cooldownMillis + MILLIS_PER_SECOND - 1L) / MILLIS_PER_SECOND} с"
+    !throttled -> "без пауз"
+    playbackActive -> "пауза: плеер"
+    else -> "пауза ${(cooldownMillis + MILLIS_PER_SECOND - 1L) / MILLIS_PER_SECOND} с"
+}
+
+private fun videoLine(downloads: VideoDownloadStatus, stats: VideoCacheStats): String =
+    "видео ${downloads.current.label()} · след. ${downloads.next.label()}" +
+        String.format(
+            Locale.US,
+            " · %.1f/%.1f ГБ",
+            stats.sizeBytes / BYTES_PER_GB,
+            stats.maxSizeBytes / BYTES_PER_GB,
+        )
+
+private fun VideoDownloadState.label(): String = when (this) {
+    VideoDownloadState.Idle -> "—"
+    is VideoDownloadState.Loading -> "$percent%"
+    VideoDownloadState.Done -> "100%"
+    VideoDownloadState.NoSpace -> "нет места"
+    VideoDownloadState.Failed -> "ошибка"
 }
 
 @Composable
@@ -101,6 +124,7 @@ private fun OverlayLine(text: String) {
         text = text,
         color = Color.White.copy(alpha = OVERLAY_TEXT_ALPHA),
         fontSize = OVERLAY_FONT_SIZE_SP.sp,
+        lineHeight = OVERLAY_LINE_HEIGHT_SP.sp,
         fontFamily = FontFamily.Monospace,
     )
 }
@@ -119,9 +143,11 @@ private const val MILLIS_PER_SECOND = 1_000L
 private const val BYTES_PER_KB = 1024.0
 private const val KB_PER_MB = 1024.0
 private const val BYTES_PER_MB = 1024.0 * 1024.0
+private const val BYTES_PER_GB = BYTES_PER_MB * 1024.0
 
 private val OverlayPadding = 12.dp
 private const val OVERLAY_FONT_SIZE_SP = 10
+private const val OVERLAY_LINE_HEIGHT_SP = 11
 private const val OVERLAY_TEXT_ALPHA = 0.7f
 
 private const val ITEM_CACHE_MAX_ENTRIES = 2000

@@ -8,6 +8,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
+import com.filmax.core.domain.cache.VideoDownloadState
 import com.filmax.core.domain.catalog.CatalogRepository
 import com.filmax.core.domain.catalog.model.AudioTrack
 import com.filmax.core.domain.catalog.model.MediaTrack
@@ -44,14 +45,18 @@ internal class NextEpisodePrefetcher(
     ) {
         if (!PrefetchBudget.canPrefetchNext(current, store.limitBytes) || store.lowOnDisk()) {
             ErrorReporting.reporter.log("prefetch: next skipped, no space bytes=${current.bytes}")
+            cache.downloadStatus.reportNext(VideoDownloadState.NoSpace)
             return
         }
+        cache.downloadStatus.reportNext(VideoDownloadState.Loading(0))
         val item = (catalog.getItemDetails(request.itemId, forceRefresh = true) as? RequestResult.Success)?.data
-            ?: return
-        val track = item.tracklist.firstOrNull { it.seasonNumber == request.season && it.number == request.number }
-            ?: return
+        val track = item?.tracklist?.firstOrNull { it.seasonNumber == request.season && it.number == request.number }
         val settings = playbackSettings.settings.value
-        val quality = track.streamQualities().preferred(settings.quality) ?: return
+        val quality = track.streamQualities().preferred(settings.quality)
+        if (item == null || track == null || quality == null) {
+            cache.downloadStatus.reportNext(VideoDownloadState.Failed)
+            return
+        }
         val url = quality.urls.getOrElse(request.variantIndex) { quality.url }
         val tracks = TrackChoice(playbackSettings.titleTracksFor(request.itemId), settings.preset)
         val ref = TrackRef(request.itemId, request.season, request.number)
@@ -62,10 +67,13 @@ internal class NextEpisodePrefetcher(
             StreamHandoff(item = item, url = url, qualityLabel = quality.label),
         )
         val headUs = PerformanceTuning.VideoCache.NEXT_EPISODE_HEAD_MS * MICROS_IN_MILLI
-        downloader.headSegments(plan, headUs, PrefetchBudget.nextHeadBytes(current)).forEach { segment ->
+        val segments = downloader.headSegments(plan, headUs, PrefetchBudget.nextHeadBytes(current))
+        segments.forEachIndexed { index, segment ->
             awaitIdle()
             if (!downloader.isCached(segment)) downloader.download(segment)
+            cache.downloadStatus.reportNext(VideoDownloadState.Loading((index + 1) * PERCENT / segments.size))
         }
+        cache.downloadStatus.reportNext(VideoDownloadState.Done)
         ErrorReporting.reporter.log("prefetch: next head cached S${request.season}E${request.number}")
     }
 
@@ -90,6 +98,7 @@ internal class NextEpisodePrefetcher(
 
     private companion object {
         const val MICROS_IN_MILLI = 1000L
+        const val PERCENT = 100
     }
 }
 

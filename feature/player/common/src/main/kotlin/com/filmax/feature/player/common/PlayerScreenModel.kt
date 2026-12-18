@@ -473,6 +473,7 @@ class PlayerScreenModel(
 
     override fun onCleared() {
         ImagePrefetchThrottle.setPlaying(false)
+        prefetcher?.onPlanChanged(null)
         player.release()
         super.onCleared()
     }

@@ -1,5 +1,6 @@
 package com.filmax.feature.player.common.cache
 
+import com.filmax.core.domain.cache.VideoDownloadState
 import com.filmax.core.domain.common.ErrorReporting
 import com.filmax.core.domain.tuning.PerformanceTuning
 import kotlinx.coroutines.CancellationException
@@ -30,6 +31,7 @@ internal class PlaybackPrefetcher(
         if (newPlan == plan) return
         plan = newPlan
         job?.cancel()
+        cache.downloadStatus.reset()
         job = newPlan?.let { active ->
             scope.launch(io) {
                 try {
@@ -38,6 +40,7 @@ internal class PlaybackPrefetcher(
                     throw e
                 } catch (e: IOException) {
                     ErrorReporting.reporter.log("prefetch: stopped ${e.message}")
+                    cache.downloadStatus.failActive()
                 }
             }
         }
@@ -73,17 +76,25 @@ internal class PlaybackPrefetcher(
         if (segments.isEmpty()) return null
         val endsUs = LongArray(segments.size) { segments[it].endUs }
         val done = BooleanArray(segments.size) { downloader.isCached(segments[it]) }
+
+        fun reportProgress() =
+            cache.downloadStatus.reportCurrent(VideoDownloadState.Loading(done.count { it } * PERCENT / segments.size))
+        reportProgress()
         var bytes = segments.sumOf(downloader::cachedBytes)
         var failures = 0
         while (true) {
             val head = awaitNotBuffering()
             val playheadUs = (head.positionMs + tuning.PLAYHEAD_LEAD_MS) * MICROS_IN_MILLI
             val index = nextSegmentIndex(endsUs, done, playheadUs)
-                ?: return EpisodeFootprint(bytes = bytes, durationMs = head.durationMs)
+            if (index == null) {
+                cache.downloadStatus.reportCurrent(VideoDownloadState.Done)
+                return EpisodeFootprint(bytes = bytes, durationMs = head.durationMs)
+            }
             val doneCount = done.count { it }
             val average = if (doneCount > 0) bytes / doneCount else 0L
             if (!PrefetchBudget.segmentFits(bytes, average, store.limitBytes) || store.lowOnDisk()) {
                 ErrorReporting.reporter.log("prefetch: no space, episode bytes=$bytes limit=${store.limitBytes}")
+                cache.downloadStatus.reportCurrent(VideoDownloadState.NoSpace)
                 return null
             }
             try {
@@ -91,6 +102,7 @@ internal class PlaybackPrefetcher(
                 done[index] = true
                 bytes += downloader.cachedBytes(segments[index])
                 failures = 0
+                reportProgress()
             } catch (e: IOException) {
                 coroutineContext.ensureActive()
                 failures++
@@ -102,5 +114,6 @@ internal class PlaybackPrefetcher(
 
     private companion object {
         const val MICROS_IN_MILLI = 1000L
+        const val PERCENT = 100
     }
 }

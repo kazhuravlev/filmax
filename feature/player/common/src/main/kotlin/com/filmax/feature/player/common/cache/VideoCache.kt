@@ -23,6 +23,8 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.filmax.core.domain.cache.VideoCacheRepository
 import com.filmax.core.domain.cache.VideoCacheStats
+import com.filmax.core.domain.cache.VideoDownloadState
+import com.filmax.core.domain.cache.VideoDownloadStatus
 import com.filmax.core.domain.catalog.model.Item
 import com.filmax.core.domain.common.ErrorReporting
 import com.filmax.core.domain.tuning.PerformanceTuning
@@ -31,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -50,6 +53,10 @@ class VideoCache(
     private val statsState = MutableStateFlow(VideoCacheStats())
 
     override val stats: StateFlow<VideoCacheStats> = statsState.asStateFlow()
+
+    internal val downloadStatus = DownloadStatusHolder()
+
+    override val downloads: StateFlow<VideoDownloadStatus> get() = downloadStatus.state
 
     private val upstream: DataSource.Factory = DefaultDataSource.Factory(context)
 
@@ -143,6 +150,27 @@ class VideoCache(
 
         fun File.sizeBytes(): Long = walkBottomUp().filter { it.isFile }.sumOf { it.length() }
     }
+}
+
+internal class DownloadStatusHolder {
+    private val status = MutableStateFlow(VideoDownloadStatus())
+
+    val state: StateFlow<VideoDownloadStatus> = status.asStateFlow()
+
+    fun reportCurrent(state: VideoDownloadState) = status.update { it.copy(current = state) }
+
+    fun reportNext(state: VideoDownloadState) = status.update { it.copy(next = state) }
+
+    fun reset() {
+        status.value = VideoDownloadStatus()
+    }
+
+    fun failActive() = status.update { status ->
+        status.copy(current = status.current.failedIfLoading(), next = status.next.failedIfLoading())
+    }
+
+    private fun VideoDownloadState.failedIfLoading(): VideoDownloadState =
+        if (this is VideoDownloadState.Loading) VideoDownloadState.Failed else this
 }
 
 internal class VideoCacheStore(
