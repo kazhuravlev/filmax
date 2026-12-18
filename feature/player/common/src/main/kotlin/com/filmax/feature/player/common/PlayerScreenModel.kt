@@ -9,7 +9,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.navigation.toRoute
 import com.filmax.core.domain.cache.ImagePrefetchThrottle
 import com.filmax.core.domain.catalog.CatalogRepository
@@ -40,6 +39,7 @@ import com.filmax.feature.player.common.cache.StreamHandoff
 import com.filmax.feature.player.common.cache.TrackRef
 import com.filmax.feature.player.common.cache.VideoCache
 import com.filmax.feature.player.common.cache.downloadPlan
+import com.filmax.feature.player.common.cache.streamId
 import com.filmax.feature.player.common.navigation.PlayerRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -66,9 +66,7 @@ class PlayerScreenModel(
         .setSeekForwardIncrementMs(SEEK_INCREMENT_MS)
         .apply {
             if (cacheEnabled) {
-                setMediaSourceFactory(
-                    DefaultMediaSourceFactory(context).setDataSourceFactory(videoCache.playerDataSourceFactory()),
-                )
+                setMediaSourceFactory(videoCache.playerMediaSourceFactory { currentStreamId })
             }
         }
         .build()
@@ -98,6 +96,9 @@ class PlayerScreenModel(
     } else {
         null
     }
+
+    @Volatile
+    private var currentStreamId: String? = null
 
     private var handoffActive = false
 
@@ -142,7 +143,7 @@ class PlayerScreenModel(
             override fun onTracksChanged(tracks: Tracks) {
                 lastTracks = tracks
                 applyTracks(tracks)
-                prefetcher?.onPlanChanged(player.downloadPlan())
+                prefetcher?.onPlanChanged(player.downloadPlan(currentStreamId))
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -245,7 +246,7 @@ class PlayerScreenModel(
         if (initial != null && url != null) {
             streamVariantIndex = initial.urls.indexOf(url).coerceAtLeast(0)
             reportPlaybackStart(initial, url)
-            player.setMediaItem(buildMediaItem(url))
+            player.setMediaItem(buildMediaItem(initial, url))
             player.prepare()
             applyAudioPreference()
             (restartPositionMs ?: (route.resumePositionSeconds * MILLIS_IN_SECOND))
@@ -262,7 +263,7 @@ class PlayerScreenModel(
         val wasPlaying = player.playWhenReady
         streamVariantIndex = 0
         ErrorReporting.reporter.log("player: quality ${quality.label} host=${urlHost(quality.url)}")
-        player.setMediaItem(buildMediaItem(quality.url))
+        player.setMediaItem(buildMediaItem(quality, quality.url))
         player.prepare()
         player.seekTo(position)
         player.playWhenReady = wasPlaying
@@ -277,12 +278,13 @@ class PlayerScreenModel(
     }
 
     private fun playNextStreamVariant(): Boolean {
-        val nextUrl = state.currentQuality?.urls?.getOrNull(streamVariantIndex + 1) ?: return false
+        val quality = state.currentQuality
+        val nextUrl = quality?.urls?.getOrNull(streamVariantIndex + 1) ?: return false
         streamVariantIndex++
         ErrorReporting.reporter.log("player: variant fallback #$streamVariantIndex host=${urlHost(nextUrl)}")
         val position = player.currentPosition
         val wasPlaying = player.playWhenReady
-        player.setMediaItem(buildMediaItem(nextUrl))
+        player.setMediaItem(buildMediaItem(quality, nextUrl))
         player.prepare()
         if (position > 0) player.seekTo(position)
         player.playWhenReady = wasPlaying
@@ -395,7 +397,12 @@ class PlayerScreenModel(
         }
     }
 
-    private fun buildMediaItem(url: String): MediaItem {
+    private fun buildMediaItem(quality: StreamQuality, url: String): MediaItem {
+        val stream = selectedTrack?.let { track ->
+            streamId(TrackRef(route.itemId, track.seasonNumber, track.number), quality.label, quality.urls.indexOf(url))
+        }
+        currentStreamId = stream
+        if (cacheEnabled && stream != null) videoCache.bindProgressive(url, stream)
         return MediaItem.Builder()
             .setUri(url)
             .build()

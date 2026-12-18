@@ -69,6 +69,8 @@ object PerformanceTuning {
         const val MAX_SEGMENT_FAILURES = 5
 
         const val SEGMENT_RETRY_DELAY_MS = 3_000L
+
+        const val MAX_SEGMENT_KEYS = 50_000
     }
 
     object Warmup {
