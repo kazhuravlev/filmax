@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import kotlin.coroutines.coroutineContext
 
-internal class Playhead(val positionMs: Long, val durationMs: Long, val buffering: Boolean)
+internal class Playhead(val positionMs: Long, val bufferedMs: Long, val durationMs: Long, val buffering: Boolean)
 
 internal class PlaybackPrefetcher(
     private val scope: CoroutineScope,
@@ -38,8 +38,8 @@ internal class PlaybackPrefetcher(
                     run(active)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: IOException) {
-                    ErrorReporting.reporter.log("prefetch: stopped ${e.message}")
+                } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                    ErrorReporting.reporter.log("prefetch: stopped ${e::class.simpleName} ${e.message}")
                     cache.downloadStatus.failActive()
                 }
             }
@@ -77,14 +77,23 @@ internal class PlaybackPrefetcher(
         val endsUs = LongArray(segments.size) { segments[it].endUs }
         val done = BooleanArray(segments.size) { downloader.isCached(segments[it]) }
 
-        fun reportProgress() =
+        fun reportProgress(positionMs: Long) {
+            val positionUs = positionMs * MICROS_IN_MILLI
+            var gap = firstGapIndex(endsUs, done, positionUs)
+            while (gap != null && downloader.isCached(segments[gap])) {
+                done[gap] = true
+                gap = firstGapIndex(endsUs, done, positionUs)
+            }
+            val cachedUntilMs = gap?.let { segments[it].startUs / MICROS_IN_MILLI } ?: Long.MAX_VALUE
+            cache.downloadStatus.reportCachedUntil(cachedUntilMs)
             cache.downloadStatus.reportCurrent(VideoDownloadState.Loading(done.count { it } * PERCENT / segments.size))
-        reportProgress()
+        }
         var bytes = segments.sumOf(downloader::cachedBytes)
         var failures = 0
         while (true) {
             val head = awaitNotBuffering()
-            val playheadUs = (head.positionMs + tuning.PLAYHEAD_LEAD_MS) * MICROS_IN_MILLI
+            reportProgress(head.positionMs)
+            val playheadUs = maxOf(head.positionMs, head.bufferedMs) * MICROS_IN_MILLI
             val index = nextSegmentIndex(endsUs, done, playheadUs)
             if (index == null) {
                 cache.downloadStatus.reportCurrent(VideoDownloadState.Done)
@@ -102,7 +111,6 @@ internal class PlaybackPrefetcher(
                 done[index] = true
                 bytes += downloader.cachedBytes(segments[index])
                 failures = 0
-                reportProgress()
             } catch (e: IOException) {
                 coroutineContext.ensureActive()
                 failures++

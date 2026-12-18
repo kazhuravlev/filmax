@@ -39,6 +39,7 @@ internal fun PlayerEffects(ui: BasePlayerUiState, session: TvPlayerSession) {
     val player = session.player
 
     val currentMenu by rememberUpdatedState(session.menu)
+    val cachedPositionMs by rememberUpdatedState(session.cachedPositionMs)
 
     DisposableEffect(player) {
         ui.isPlaying = player.isPlaying
@@ -83,7 +84,7 @@ internal fun PlayerEffects(ui: BasePlayerUiState, session: TvPlayerSession) {
             val duration = player.duration.takeIf { it > 0 } ?: continue
             ui.durationMs = duration
             if (!ui.isScrubbing) ui.positionMs = player.currentPosition
-            ui.bufferedMs = player.bufferedPosition
+            ui.bufferedMs = maxOf(player.bufferedPosition, cachedPositionMs())
 
             ui.updateAutoNext(
                 remainingMs = duration - player.currentPosition,

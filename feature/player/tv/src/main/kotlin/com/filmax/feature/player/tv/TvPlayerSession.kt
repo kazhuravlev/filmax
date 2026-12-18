@@ -16,6 +16,7 @@ internal class TvPlayerSession(
     val menu: PlayerActions,
     val onSignal: (PlaybackSignal) -> Unit,
     val onBack: () -> Unit,
+    val cachedPositionMs: () -> Long = { 0L },
 )
 
 internal sealed interface PlaybackSignal {

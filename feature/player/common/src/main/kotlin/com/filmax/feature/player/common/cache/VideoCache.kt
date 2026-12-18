@@ -161,8 +161,17 @@ internal class DownloadStatusHolder {
 
     fun reportNext(state: VideoDownloadState) = status.update { it.copy(next = state) }
 
+    private val cachedUntil = MutableStateFlow(0L)
+
+    val cachedUntilMs: StateFlow<Long> = cachedUntil.asStateFlow()
+
+    fun reportCachedUntil(positionMs: Long) {
+        cachedUntil.value = positionMs
+    }
+
     fun reset() {
         status.value = VideoDownloadStatus()
+        cachedUntil.value = 0L
     }
 
     fun failActive() = status.update { status ->

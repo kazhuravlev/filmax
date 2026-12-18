@@ -49,6 +49,7 @@ fun TvPlayerScreen(
         menu = menu,
         onSignal = { signal -> screenModel.dispatch(signal.toEvent()) },
         onBack = onBack,
+        cachedPositionMs = { screenModel.cachedPositionMs.value },
     )
     TvPlayer(session = session, modifier = modifier)
 }

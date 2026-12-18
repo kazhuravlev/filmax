@@ -10,6 +10,9 @@ internal fun nextSegmentIndex(endsUs: LongArray, done: BooleanArray, playheadUs:
     return pending.firstOrNull { endsUs[it] > playheadUs } ?: pending.firstOrNull()
 }
 
+internal fun firstGapIndex(endsUs: LongArray, done: BooleanArray, positionUs: Long): Int? =
+    endsUs.indices.firstOrNull { endsUs[it] > positionUs && !done[it] }
+
 internal data class EpisodeFootprint(val bytes: Long, val durationMs: Long)
 
 internal object PrefetchBudget {

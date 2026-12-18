@@ -54,8 +54,6 @@ object PerformanceTuning {
 
         const val LOW_DISK_BYTES = 768L * 1024 * 1024
 
-        const val PLAYHEAD_LEAD_MS = 60_000L
-
         const val NEXT_EPISODE_HEAD_MS = 180_000L
 
         const val NEXT_EPISODE_ESTIMATE_MARGIN = 1.5

@@ -30,6 +30,12 @@ class PrefetchPlanningTest {
     }
 
     @Test
+    fun `cached range ends at the first gap after the playhead`() {
+        assertEquals(2, firstGapIndex(ends, booleanArrayOf(false, true, false, true), positionUs = 15))
+        assertNull(firstGapIndex(ends, booleanArrayOf(false, true, true, true), positionUs = 15))
+    }
+
+    @Test
     fun `nothing left when every segment is cached`() {
         assertNull(nextSegmentIndex(ends, booleanArrayOf(true, true, true, true), playheadUs = 0))
     }

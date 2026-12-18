@@ -43,6 +43,7 @@ import com.filmax.feature.player.common.cache.streamId
 import com.filmax.feature.player.common.navigation.PlayerRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -80,6 +81,7 @@ class PlayerScreenModel(
                 withContext(Dispatchers.Main.immediate) {
                     Playhead(
                         positionMs = player.currentPosition,
+                        bufferedMs = player.bufferedPosition,
                         durationMs = player.duration,
                         buffering = player.playbackState == Player.STATE_BUFFERING,
                     )
@@ -99,6 +101,8 @@ class PlayerScreenModel(
 
     @Volatile
     private var currentStreamId: String? = null
+
+    val cachedPositionMs: StateFlow<Long> get() = videoCache.downloadStatus.cachedUntilMs
 
     private var handoffActive = false
 
