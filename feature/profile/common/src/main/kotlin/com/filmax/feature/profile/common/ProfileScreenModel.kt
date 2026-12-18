@@ -11,7 +11,6 @@ import com.filmax.core.domain.common.RequestResult
 import com.filmax.core.domain.favorites.FavoritesRepository
 import com.filmax.core.domain.network.ApiHostRepository
 import com.filmax.core.domain.playback.PlaybackSettingsRepository
-import com.filmax.core.domain.playback.PlayerUi
 import com.filmax.core.domain.playback.QualityPreference
 import com.filmax.core.domain.playback.TrackPreset
 import com.filmax.core.domain.user.UserRepository
@@ -125,7 +124,6 @@ class ProfileScreenModel(
             is ProfileEvent.SetQuality -> setQuality(event.quality)
             is ProfileEvent.SetPreset -> setPreset(event.preset)
             ProfileEvent.ResetTitleTracks -> resetTitleTracks()
-            is ProfileEvent.SetPlayerUi -> setPlayerUi(event.ui)
             is ProfileEvent.SetApiHost -> setApiHost(event.host)
             ProfileEvent.ClearImageCache -> clearImageCache()
             is ProfileEvent.SetImageProxyEnabled -> setImageProxyEnabled(event.enabled)
@@ -175,10 +173,6 @@ class ProfileScreenModel(
 
     private fun resetTitleTracks() = screenModelScope {
         playbackSettings.clearTitleTracks()
-    }
-
-    private fun setPlayerUi(ui: PlayerUi) = screenModelScope {
-        playbackSettings.setPlayerUi(ui)
     }
 
     private fun clearImageCache() = screenModelScope {

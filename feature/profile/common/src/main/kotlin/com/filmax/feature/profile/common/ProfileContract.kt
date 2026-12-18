@@ -3,7 +3,6 @@ package com.filmax.feature.profile.common
 import com.filmax.core.domain.cache.ImageCacheStats
 import com.filmax.core.domain.cache.VideoCacheStats
 import com.filmax.core.domain.playback.PlaybackSettings
-import com.filmax.core.domain.playback.PlayerUi
 import com.filmax.core.domain.playback.QualityPreference
 import com.filmax.core.domain.playback.TrackPreset
 import com.filmax.core.domain.user.model.UserProfile
@@ -34,7 +33,6 @@ sealed interface ProfileEvent {
 
     data object ResetTitleTracks : ProfileEvent
 
-    data class SetPlayerUi(val ui: PlayerUi) : ProfileEvent
     data class SetApiHost(val host: String) : ProfileEvent
     data object ClearImageCache : ProfileEvent
     data class SetImageProxyEnabled(val enabled: Boolean) : ProfileEvent

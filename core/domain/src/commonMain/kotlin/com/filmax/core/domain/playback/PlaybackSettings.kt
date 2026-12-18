@@ -79,17 +79,6 @@ sealed interface TitleTracks {
     data class Custom(val voiceKey: VoiceKey?, val subtitleKey: SubtitleKey?) : TitleTracks
 }
 
-enum class PlayerUi(val label: String) {
-    Ui1("UI 1"),
-
-    Ui2("UI 2"),
-    ;
-
-    companion object {
-        val Default = Ui1
-    }
-}
-
 sealed interface QualityPreference {
     val label: String
 
@@ -108,7 +97,6 @@ sealed interface QualityPreference {
 data class PlaybackSettings(
     val quality: QualityPreference = QualityPreference.Auto,
     val preset: TrackPreset? = null,
-    val playerUi: PlayerUi = PlayerUi.Default,
     val videoPrefetch: Boolean = true,
 ) {
     val presetLabel: String get() = preset?.label ?: PresetAuto
@@ -117,8 +105,6 @@ data class PlaybackSettings(
         const val PresetAuto = "Авто"
 
         val presetOptions: List<TrackPreset?> = listOf(null) + TrackPreset.entries
-
-        val playerUiOptions: List<PlayerUi> = PlayerUi.entries
     }
 }
 
@@ -128,8 +114,6 @@ interface PlaybackSettingsRepository {
     suspend fun setQuality(quality: QualityPreference)
 
     suspend fun setPreset(preset: TrackPreset?)
-
-    suspend fun setPlayerUi(ui: PlayerUi)
 
     suspend fun setVideoPrefetch(enabled: Boolean)
 

@@ -61,9 +61,9 @@ import com.filmax.core.tv.designsystem.TvOnSurfaceVariant
 import com.filmax.feature.player.common.NO_VALUE_CAPTION
 import com.filmax.feature.player.common.formatPlayerTime
 
-internal object Ui2PlayerUi : TvPlayerUi {
+internal object Ui2PlayerUi {
     @Composable
-    override fun Content(session: TvPlayerSession, modifier: Modifier) {
+    fun Content(session: TvPlayerSession, modifier: Modifier) {
         val ui = remember(session.player) { Ui2PlayerUiState(session.player) }
         PlayerEffects(ui = ui, session = session)
         BackHandler { if (!ui.back()) session.onBack() }
@@ -102,6 +102,7 @@ private val UI2_ACTION_ORDER = listOf(
     SettingsAction.Quality,
     SettingsAction.Preset,
     SettingsAction.Details,
+    SettingsAction.Speed,
 )
 
 @Suppress("TooManyFunctions")
@@ -473,9 +474,9 @@ private fun Ui2Control.label(menu: PlayerActions, isPlaying: Boolean): String = 
 private fun Ui2Control.caption(menu: PlayerActions): String? = when (this) {
     Ui2Control.PlayPause, Ui2Control.Rewind, Ui2Control.Forward -> null
     is Ui2Control.Action -> when (action) {
-        SettingsAction.Audio, SettingsAction.Subtitle, SettingsAction.Quality ->
+        SettingsAction.Audio, SettingsAction.Subtitle, SettingsAction.Quality, SettingsAction.Speed ->
             menu.selected(action)?.shortValue ?: NO_VALUE_CAPTION
-        SettingsAction.Speed, SettingsAction.Preset, SettingsAction.Episodes, SettingsAction.NextEpisode,
+        SettingsAction.Preset, SettingsAction.Episodes, SettingsAction.NextEpisode,
         SettingsAction.Details,
         -> null
     }

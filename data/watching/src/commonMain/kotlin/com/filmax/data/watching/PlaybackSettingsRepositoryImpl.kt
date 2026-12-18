@@ -2,7 +2,6 @@ package com.filmax.data.watching
 
 import com.filmax.core.domain.playback.PlaybackSettings
 import com.filmax.core.domain.playback.PlaybackSettingsRepository
-import com.filmax.core.domain.playback.PlayerUi
 import com.filmax.core.domain.playback.QualityPreference
 import com.filmax.core.domain.playback.SubtitleKey
 import com.filmax.core.domain.playback.TitleTracks
@@ -23,8 +22,6 @@ internal class PlaybackSettingsRepositoryImpl(
     override suspend fun setQuality(quality: QualityPreference) = update { it.copy(quality = quality) }
 
     override suspend fun setPreset(preset: TrackPreset?) = update { it.copy(preset = preset) }
-
-    override suspend fun setPlayerUi(ui: PlayerUi) = update { it.copy(playerUi = ui) }
 
     override suspend fun setVideoPrefetch(enabled: Boolean) = update { it.copy(videoPrefetch = enabled) }
 
@@ -70,7 +67,6 @@ internal class PlaybackSettingsRepositoryImpl(
         val updated = transform(state.value)
         storage.putString(KEY_QUALITY, updated.quality.toRaw())
         storage.putString(KEY_PRESET, updated.preset.toRaw())
-        storage.putString(KEY_PLAYER_UI, updated.playerUi.name)
         storage.putBoolean(KEY_VIDEO_PREFETCH, updated.videoPrefetch)
         state.value = updated
     }
@@ -78,12 +74,10 @@ internal class PlaybackSettingsRepositoryImpl(
     private fun load(): PlaybackSettings {
         storage.remove(KEY_LEGACY_AUDIO)
         storage.remove(KEY_LEGACY_SUBTITLES)
+        storage.remove(KEY_LEGACY_PLAYER_UI)
         return PlaybackSettings(
             quality = storage.getStringOrNull(KEY_QUALITY)?.toQuality() ?: QualityPreference.Auto,
             preset = storage.getStringOrNull(KEY_PRESET)?.toPreset(),
-            playerUi = storage.getStringOrNull(KEY_PLAYER_UI)
-                ?.let { raw -> PlayerUi.entries.firstOrNull { it.name == raw } }
-                ?: PlayerUi.Default,
             videoPrefetch = storage.getBooleanOrNull(KEY_VIDEO_PREFETCH) ?: true,
         )
     }
@@ -91,7 +85,7 @@ internal class PlaybackSettingsRepositoryImpl(
     private companion object {
         const val KEY_QUALITY = "playback_quality"
         const val KEY_PRESET = "playback_preset"
-        const val KEY_PLAYER_UI = "playback_player_ui"
+        const val KEY_LEGACY_PLAYER_UI = "playback_player_ui"
         const val KEY_VIDEO_PREFETCH = "playback_video_prefetch"
         const val KEY_LEGACY_AUDIO = "playback_audio"
         const val KEY_LEGACY_SUBTITLES = "playback_subtitles"
