@@ -1,6 +1,6 @@
 package com.filmax.core.domain.playback
 
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.jvm.JvmInline
 
 enum class TrackLanguage(val display: String, val code: String, val isoCodes: Set<String>) {
@@ -122,7 +122,7 @@ data class PlaybackSettings(
 }
 
 interface PlaybackSettingsRepository {
-    val settings: Flow<PlaybackSettings>
+    val settings: StateFlow<PlaybackSettings>
 
     suspend fun setQuality(quality: QualityPreference)
 

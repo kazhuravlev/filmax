@@ -4,6 +4,7 @@ import com.filmax.core.domain.catalog.CatalogRepository
 import com.filmax.core.domain.catalog.model.Item
 import com.filmax.core.domain.common.LastValueCache
 import com.filmax.core.domain.common.RequestResult
+import com.filmax.core.domain.common.errorOrNull
 import com.filmax.core.domain.common.firstErrorMessage
 import com.filmax.core.domain.common.getOrNull
 import com.filmax.core.domain.favorites.FavoritesRepository
@@ -34,6 +35,9 @@ class LibraryScreenModel(
     private val catalog: CatalogRepository,
     private val snapshotCache: LastValueCache<LibrarySnapshot>,
 ) : BaseScreenModel<LibraryState, LibrarySideEffect, LibraryEvent>(LibraryState()) {
+    private var seenWatchingVersion = DataInvalidation.version(DataDomain.WATCHING)
+    private var seenBookmarksVersion = DataInvalidation.version(DataDomain.BOOKMARKS)
+
     init {
         onFetchData()
         observeFavorites()
@@ -73,19 +77,25 @@ class LibraryScreenModel(
 
     private fun refreshIfDirty(section: LibrarySection) {
         when (section) {
-            LibrarySection.WATCHING, LibrarySection.HISTORY ->
-                if (DataInvalidation.consumeDirty(DataDomain.WATCHING)) refreshWatchingSilently()
+            LibrarySection.WATCHING, LibrarySection.HISTORY -> {
+                val version = DataInvalidation.version(DataDomain.WATCHING)
+                if (version != seenWatchingVersion) refreshWatchingSilently(version)
+            }
 
-            LibrarySection.BOOKMARKS ->
-                if (DataInvalidation.consumeDirty(DataDomain.BOOKMARKS)) refreshBookmarksSilently()
+            LibrarySection.BOOKMARKS -> {
+                val version = DataInvalidation.version(DataDomain.BOOKMARKS)
+                if (version != seenBookmarksVersion) refreshBookmarksSilently(version)
+            }
         }
     }
 
-    private fun refreshWatchingSilently() {
+    private fun refreshWatchingSilently(version: Int) {
+        val previous = seenWatchingVersion
+        seenWatchingVersion = version
         screenModelScope {
             val titles = loadWatchingTitlesPhase()
             if (titles.error != null) {
-                DataInvalidation.markDirty(DataDomain.WATCHING)
+                seenWatchingVersion = previous
                 return@screenModelScope
             }
             updateState { current ->
@@ -95,25 +105,20 @@ class LibraryScreenModel(
                 )
             }
             val historyError = loadWatchingTailPhase(titles.titles)
-            if (historyError != null) DataInvalidation.markDirty(DataDomain.WATCHING)
+            if (historyError != null) seenWatchingVersion = previous
         }
     }
 
-    private fun refreshBookmarksSilently() {
+    private fun refreshBookmarksSilently(version: Int) {
+        val previous = seenBookmarksVersion
+        seenBookmarksVersion = version
         screenModelScope {
             val folders = user.getBookmarkFolders().getOrNull()
             if (folders == null) {
-                DataInvalidation.markDirty(DataDomain.BOOKMARKS)
+                seenBookmarksVersion = previous
                 return@screenModelScope
             }
-            val folderIds = folders.mapTo(mutableSetOf()) { it.id }
-            updateState { current ->
-                current.copy(
-                    lists = folders,
-                    folderPreviews = current.folderPreviews.filterKeys { it in folderIds },
-                    loadingFolderPreviews = current.loadingFolderPreviews.intersect(folderIds),
-                )
-            }
+            applyFolders(folders)
         }
     }
 
@@ -164,10 +169,16 @@ class LibraryScreenModel(
             val historyIds = history.map(WatchHistory::itemId)
             val cached = readCachedTitleDetails(historyIds)
             updateState { current ->
-                current.copy(history = history, titleDetails = current.titleDetails + cached)
+                current.copy(
+                    history = history,
+                    historyLoading = false,
+                    titleDetails = current.titleDetails + cached,
+                )
             }
             detailsJob.join()
             loadTitleDetails(historyIds)
+        } else {
+            updateState { it.copy(historyLoading = false) }
         }
         firstErrorMessage(historyResult)
     }
@@ -210,14 +221,11 @@ class LibraryScreenModel(
         return items.distinctBy { it.id }
     }
 
-    private suspend fun loadWatchingTitles(): WatchingResult = coroutineScope {
-        val moviesDeferred = async { watching.getWatchingTitles(WatchingListType.Movies) }
-        val serialsDeferred = async { watching.getWatchingTitles(WatchingListType.Serials) }
-        val movies = moviesDeferred.await()
-        val serials = serialsDeferred.await()
-        WatchingResult(
-            titles = movies.getOrNull().orEmpty() + serials.getOrNull().orEmpty(),
-            error = firstErrorMessage(movies, serials),
+    private suspend fun loadWatchingTitles(): WatchingResult {
+        val lists = fetchWatchingLists(watching)
+        return WatchingResult(
+            titles = lists.titles(),
+            error = lists.firstNotNullOfOrNull { it.errorOrNull() }?.message,
         )
     }
 
@@ -510,6 +518,10 @@ class LibraryScreenModel(
             showServerRetryNotice()
             return
         }
+        applyFolders(folders)
+    }
+
+    private suspend fun applyFolders(folders: List<BookmarkFolder>) {
         val folderIds = folders.mapTo(mutableSetOf()) { it.id }
         updateState { current ->
             current.copy(
@@ -544,11 +556,16 @@ class LibraryScreenModel(
 private fun <T> List<T>.preserveEmpty(previous: List<T>, error: String?): List<T> =
     if (error != null && isEmpty()) previous else this
 
-private suspend fun fetchWatchingTitles(watching: WatchingRepository): List<WatchingItem> = coroutineScope {
-    val moviesDeferred = async { watching.getWatchingTitles(WatchingListType.Movies) }
-    val serialsDeferred = async { watching.getWatchingTitles(WatchingListType.Serials) }
-    moviesDeferred.await().getOrNull().orEmpty() + serialsDeferred.await().getOrNull().orEmpty()
+private suspend fun fetchWatchingLists(
+    watching: WatchingRepository,
+): List<RequestResult<List<WatchingItem>>> = coroutineScope {
+    listOf(WatchingListType.Movies, WatchingListType.Serials)
+        .map { type -> async { watching.getWatchingTitles(type) } }
+        .awaitAll()
 }
+
+private fun List<RequestResult<List<WatchingItem>>>.titles(): List<WatchingItem> =
+    flatMap { it.getOrNull().orEmpty() }
 
 data class LibrarySnapshot(
     val watching: List<WatchingItem> = emptyList(),
@@ -561,7 +578,7 @@ suspend fun fetchLibrarySnapshot(
     watching: WatchingRepository,
     user: UserRepository,
 ): LibrarySnapshot = coroutineScope {
-    val watchingDeferred = async { fetchWatchingTitles(watching) }
+    val watchingDeferred = async { fetchWatchingLists(watching).titles() }
     val foldersDeferred = async { user.getBookmarkFolders().getOrNull().orEmpty() }
     LibrarySnapshot(watching = watchingDeferred.await(), folders = foldersDeferred.await())
 }

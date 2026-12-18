@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -100,6 +101,7 @@ private val UI2_ACTION_ORDER = listOf(
     SettingsAction.Subtitle,
     SettingsAction.Quality,
     SettingsAction.Preset,
+    SettingsAction.Details,
 )
 
 @Suppress("TooManyFunctions")
@@ -125,7 +127,10 @@ internal class Ui2PlayerUiState(player: Player) : BasePlayerUiState(player) {
         episodesOpen -> onEpisodesKey(key, menu)
         submenu != null -> onSubmenuKey(key, menu)
         !visible -> onHiddenKey(key)
-        zone == Ui2Zone.Scrubber -> onScrubberKey(key)
+        zone == Ui2Zone.Scrubber -> onScrubKey(key) {
+            focusPlayPause()
+            touch()
+        }
         else -> onControlsKey(key, menu)
     }
 
@@ -147,21 +152,6 @@ internal class Ui2PlayerUiState(player: Player) : BasePlayerUiState(player) {
                 focusPlayPause()
                 touch()
             }
-            else -> return false
-        }
-        return true
-    }
-
-    private fun onScrubberKey(key: Key): Boolean {
-        when (key) {
-            Key.DirectionLeft, Key.MediaRewind -> scrub(-1)
-            Key.DirectionRight, Key.MediaFastForward -> scrub(1)
-            Key.DirectionCenter, Key.Enter, Key.MediaPlayPause -> togglePlay()
-            Key.DirectionDown -> {
-                focusPlayPause()
-                touch()
-            }
-            Key.DirectionUp -> touch()
             else -> return false
         }
         return true
@@ -189,13 +179,7 @@ internal class Ui2PlayerUiState(player: Player) : BasePlayerUiState(player) {
             Ui2Control.PlayPause -> togglePlay()
             Ui2Control.Rewind -> seekBy(-SKIP_STEP_MS)
             Ui2Control.Forward -> seekBy(SKIP_STEP_MS)
-            is Ui2Control.Action -> when (control.action) {
-                SettingsAction.NextEpisode -> menu.onNextEpisode()
-                SettingsAction.Episodes -> openEpisodes(menu)
-                SettingsAction.Preset, SettingsAction.Quality, SettingsAction.Audio, SettingsAction.Subtitle,
-                SettingsAction.Speed,
-                -> openSubmenu(control.action, menu)
-            }
+            is Ui2Control.Action -> activateAction(control.action, menu)
         }
         touch()
     }
@@ -217,8 +201,8 @@ private fun Ui2Overlay(ui: Ui2PlayerUiState, session: TvPlayerSession) {
             .background(if (ui.isPlaying) Color.Transparent else PausedDim)
             .background(
                 Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    GRADIENT_START to Color.Transparent,
+                    0f to BottomShadeClear,
+                    GRADIENT_START to BottomShadeClear,
                     1f to BottomShade,
                 ),
             ),
@@ -472,6 +456,7 @@ private fun Ui2Control.icon(isPlaying: Boolean): ImageVector = when (this) {
         SettingsAction.Speed -> Icons.Filled.Speed
         SettingsAction.Quality -> Icons.Filled.HighQuality
         SettingsAction.Preset -> Icons.Filled.Tune
+        SettingsAction.Details -> Icons.Filled.Info
     }
 }
 
@@ -490,7 +475,9 @@ private fun Ui2Control.caption(menu: PlayerActions): String? = when (this) {
     is Ui2Control.Action -> when (action) {
         SettingsAction.Audio, SettingsAction.Subtitle, SettingsAction.Quality ->
             menu.selected(action)?.shortValue ?: NO_VALUE_CAPTION
-        SettingsAction.Speed, SettingsAction.Preset, SettingsAction.Episodes, SettingsAction.NextEpisode -> null
+        SettingsAction.Speed, SettingsAction.Preset, SettingsAction.Episodes, SettingsAction.NextEpisode,
+        SettingsAction.Details,
+        -> null
     }
 }
 
@@ -501,6 +488,7 @@ private const val GRADIENT_START = 0.5f
 private val Ui2Accent = Color(0xFFE50914)
 private val PausedDim = Color(0x59000000)
 private val BottomShade = Color(0xE6000000)
+private val BottomShadeClear = BottomShade.copy(alpha = 0f)
 private val TrackBackground = Color(0x59FFFFFF)
 private val BufferedBackground = Color(0x40FFFFFF)
 

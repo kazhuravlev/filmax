@@ -1,6 +1,7 @@
 package com.filmax.core.ui.components
 
 import com.filmax.core.domain.catalog.model.Collection
+import com.filmax.core.domain.catalog.model.MediaTrack
 import com.filmax.core.domain.watching.model.WatchProgress
 
 fun continueMeta(progress: WatchProgress?): String? {
@@ -31,6 +32,10 @@ fun durationLabel(totalMinutes: Int): String {
         else -> "$minutes мин"
     }
 }
+
+fun episodeLabel(number: Int): String = "Серия $number"
+
+fun MediaTrack.displayTitle(): String = title.ifBlank { episodeLabel(number) }
 
 fun Collection.posterUrl(): String? =
     posters?.let { it.medium.ifEmpty { it.big } }?.takeIf { it.isNotBlank() }

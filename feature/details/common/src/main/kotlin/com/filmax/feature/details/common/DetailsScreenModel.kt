@@ -7,6 +7,7 @@ import com.filmax.core.domain.cache.ImageDiscovery
 import com.filmax.core.domain.cache.PrefetchImage
 import com.filmax.core.domain.catalog.CatalogRepository
 import com.filmax.core.domain.catalog.model.Item
+import com.filmax.core.domain.catalog.model.isSeries
 import com.filmax.core.domain.common.RequestResult
 import com.filmax.core.domain.common.getOrNull
 import com.filmax.core.domain.downloads.DownloadsRepository

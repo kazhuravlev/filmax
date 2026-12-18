@@ -23,6 +23,8 @@ data class Item(
     val quality: Int = 0,
 )
 
+fun Item.isSeries(): Boolean = type.isSeries
+
 enum class ItemType(val apiValue: String) {
     MOVIE("movie"),
     SERIES("serial"),
@@ -30,6 +32,13 @@ enum class ItemType(val apiValue: String) {
     DOCUMENTARY("docuserial"),
     TV("tv"),
     ;
+
+    val isSeries: Boolean
+        get() = when (this) {
+            SERIES, ANIME, DOCUMENTARY -> true
+            MOVIE, TV -> false
+        }
+
     companion object {
         fun from(value: String) = entries.firstOrNull { it.apiValue == value } ?: MOVIE
     }
@@ -75,6 +84,17 @@ data class MediaTrack(
     val watchedSeconds: Int = 0,
     val watchStatus: WatchStatus = WatchStatus.NotStarted,
 )
+
+fun MediaTrack.watchFraction(): Float = when {
+    watchStatus == WatchStatus.Finished -> 1f
+    durationSeconds > 0 -> (watchedSeconds.toFloat() / durationSeconds).coerceIn(0f, 1f)
+    else -> 0f
+}
+
+fun List<MediaTrack>.groupedBySeason(): List<Pair<Int, List<MediaTrack>>> =
+    groupBy { it.seasonNumber }
+        .map { (number, episodes) -> number to episodes.sortedBy { it.number } }
+        .sortedBy { it.first }
 
 enum class WatchStatus(val apiValue: Int) {
     NotStarted(-1),

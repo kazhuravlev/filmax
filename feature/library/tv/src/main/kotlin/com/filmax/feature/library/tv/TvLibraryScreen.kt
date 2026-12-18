@@ -159,7 +159,10 @@ fun TvLibraryScreen(
         Column(Modifier.fillMaxSize()) {
             MineHeader(section = section, state = state, ui = ui)
 
-            if (state.loading) {
+            val historyPending = section == LibrarySection.HISTORY &&
+                state.historyLoading &&
+                state.history.isEmpty()
+            if (state.loading || historyPending) {
                 LoadingBox(Modifier.fillMaxSize())
             } else {
                 MineGrid(

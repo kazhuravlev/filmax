@@ -23,6 +23,7 @@ internal enum class SettingsAction(val label: String) {
     Speed("Скорость"),
     Episodes("Серии"),
     NextEpisode("Следующая серия"),
+    Details("Описание"),
 }
 
 internal class EpisodesPanelData(
@@ -41,6 +42,7 @@ internal class PlayerActions(
     val onSelect: (SettingsAction, Int) -> Unit,
     val onNextEpisode: () -> Unit,
     val onPreviousEpisode: (() -> Unit)? = null,
+    val onOpenDetails: () -> Unit = {},
     val episodes: EpisodesPanelData? = null,
     val enabled: (SettingsAction) -> Boolean = { true },
 ) {
@@ -100,20 +102,8 @@ internal class TvPlayerUiState(player: Player) : BasePlayerUiState(player) {
     }
 
     private fun onTransportKey(key: Key, menu: PlayerActions): Boolean = when (mode) {
-        PlayerMode.Progress -> onProgressKey(key)
+        PlayerMode.Progress -> onScrubKey(key, onLeaveDown = ::openTransport)
         PlayerMode.Transport, PlayerMode.EpisodeNav, PlayerMode.Settings -> onPlayKey(key, menu)
-    }
-
-    private fun onProgressKey(key: Key): Boolean {
-        when (key) {
-            Key.DirectionLeft, Key.MediaRewind -> scrub(-1)
-            Key.DirectionRight, Key.MediaFastForward -> scrub(1)
-            Key.DirectionCenter, Key.Enter, Key.MediaPlayPause -> togglePlay()
-            Key.DirectionDown -> openTransport()
-            Key.DirectionUp -> touch()
-            else -> return false
-        }
-        return true
     }
 
     private fun onPlayKey(key: Key, menu: PlayerActions): Boolean {
@@ -179,13 +169,7 @@ internal class TvPlayerUiState(player: Player) : BasePlayerUiState(player) {
 
     fun activate(action: SettingsAction, menu: PlayerActions) {
         if (!menu.isEnabled(action)) return
-        when (action) {
-            SettingsAction.NextEpisode -> menu.onNextEpisode()
-            SettingsAction.Episodes -> openEpisodes(menu)
-            SettingsAction.Preset, SettingsAction.Quality, SettingsAction.Audio, SettingsAction.Subtitle,
-            SettingsAction.Speed,
-            -> openSubmenu(action, menu)
-        }
+        activateAction(action, menu)
         touch()
     }
 

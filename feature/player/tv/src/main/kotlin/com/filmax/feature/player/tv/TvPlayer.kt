@@ -5,7 +5,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LifecycleStartEffect
-import com.filmax.core.domain.playback.PlaybackSettings
 import com.filmax.core.domain.playback.PlaybackSettingsRepository
 import com.filmax.core.domain.playback.PlayerUi
 import org.koin.compose.koinInject
@@ -22,7 +21,7 @@ internal fun PlayerUi.implementation(): TvPlayerUi = when (this) {
 
 @Composable
 internal fun TvPlayer(session: TvPlayerSession, modifier: Modifier = Modifier) {
-    val settings by koinInject<PlaybackSettingsRepository>().settings.collectAsState(PlaybackSettings())
+    val settings by koinInject<PlaybackSettingsRepository>().settings.collectAsState()
     LifecycleStartEffect(session.player) {
         onStopOrDispose { session.player.pause() }
     }

@@ -9,6 +9,7 @@ import com.filmax.feature.player.tv.TvPlayerScreen
 fun NavGraphBuilder.tvPlayerScreen(
     onBack: () -> Unit,
     onPlayEpisode: ((itemId: Int, season: Int, videoId: Int) -> Unit)? = null,
+    onOpenDetails: ((itemId: Int) -> Unit)? = null,
 ) {
     composable<PlayerRoute> { entry ->
         val route = entry.toRoute<PlayerRoute>()
@@ -19,6 +20,7 @@ fun NavGraphBuilder.tvPlayerScreen(
         TvPlayerScreen(
             onBack = onBack,
             onPlayEpisode = onPlayEpisode?.let { ::playEpisode },
+            onOpenDetails = onOpenDetails?.let { open -> { open(route.itemId) } },
         )
     }
 }

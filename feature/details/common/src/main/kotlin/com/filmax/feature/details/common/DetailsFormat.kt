@@ -4,6 +4,7 @@ package com.filmax.feature.details.common
 import com.filmax.core.domain.catalog.model.Item
 import com.filmax.core.domain.catalog.model.ItemType
 import com.filmax.core.domain.catalog.model.MediaTrack
+import com.filmax.core.domain.catalog.model.groupedBySeason
 import com.filmax.core.domain.watching.model.Continuation
 
 private const val PLURAL_MOD_HUNDRED = 100
@@ -18,10 +19,7 @@ data class SeriesData(
 )
 
 fun calculateSeriesData(tracklist: List<MediaTrack>, continuation: Continuation? = null): SeriesData {
-    val seasons = tracklist
-        .groupBy { it.seasonNumber }
-        .toSortedMap()
-        .map { (number, episodes) -> number to episodes.sortedBy { it.number } }
+    val seasons = tracklist.groupedBySeason()
     val resume = continuation
         ?.takeIf { it.isActualContinuation }
         ?.let { target ->
@@ -33,9 +31,6 @@ fun calculateSeriesData(tracklist: List<MediaTrack>, continuation: Continuation?
         ?: 0
     return SeriesData(seasons = seasons, resume = resume, resumeSeasonIndex = resumeSeasonIndex)
 }
-
-fun Item.isSeries(): Boolean =
-    type == ItemType.SERIES || type == ItemType.ANIME || type == ItemType.DOCUMENTARY
 
 fun volumeLabel(item: Item, series: SeriesData?): String? = when {
     series == null -> item.duration.averageMinutes?.toInt()?.takeIf { it > 0 }?.let { durationLabel(it) }

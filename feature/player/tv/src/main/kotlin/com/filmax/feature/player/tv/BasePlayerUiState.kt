@@ -76,16 +76,39 @@ internal abstract class BasePlayerUiState(val player: Player) {
         menu.onNextEpisode()
     }
 
-    protected fun openEpisodes(menu: PlayerActions) {
+    private fun openEpisodes(menu: PlayerActions) {
         val panel = menu.episodes ?: return
         episodesSeasonCursor = panel.currentSeasonIndex
         episodesCursor = panel.currentEpisodeIndex
         episodesOpen = true
     }
 
-    protected fun openSubmenu(action: SettingsAction, menu: PlayerActions) {
+    private fun openSubmenu(action: SettingsAction, menu: PlayerActions) {
         submenu = action
         submenuCursor = menu.selectedIndex(action)
+    }
+
+    protected fun activateAction(action: SettingsAction, menu: PlayerActions) {
+        when (action) {
+            SettingsAction.NextEpisode -> menu.onNextEpisode()
+            SettingsAction.Episodes -> openEpisodes(menu)
+            SettingsAction.Details -> menu.onOpenDetails()
+            SettingsAction.Preset, SettingsAction.Quality, SettingsAction.Audio, SettingsAction.Subtitle,
+            SettingsAction.Speed,
+            -> openSubmenu(action, menu)
+        }
+    }
+
+    protected fun onScrubKey(key: Key, onLeaveDown: () -> Unit): Boolean {
+        when (key) {
+            Key.DirectionLeft, Key.MediaRewind -> scrub(-1)
+            Key.DirectionRight, Key.MediaFastForward -> scrub(1)
+            Key.DirectionCenter, Key.Enter, Key.MediaPlayPause -> togglePlay()
+            Key.DirectionDown -> onLeaveDown()
+            Key.DirectionUp -> touch()
+            else -> return false
+        }
+        return true
     }
 
     protected fun seekBy(deltaMs: Long) {

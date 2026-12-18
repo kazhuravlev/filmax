@@ -10,22 +10,11 @@ enum class DataDomain {
 }
 
 object DataInvalidation {
-    private val dirty = MutableStateFlow<Set<DataDomain>>(emptySet())
+    private val versions = MutableStateFlow<Map<DataDomain, Int>>(emptyMap())
 
     fun markDirty(vararg domains: DataDomain) {
-        dirty.update { it + domains }
+        versions.update { current -> current + domains.associateWith { (current[it] ?: 0) + 1 } }
     }
 
-    fun consumeDirty(domain: DataDomain): Boolean {
-        var wasDirty = false
-        dirty.update { current ->
-            if (domain in current) {
-                wasDirty = true
-                current - domain
-            } else {
-                current
-            }
-        }
-        return wasDirty
-    }
+    fun version(domain: DataDomain): Int = versions.value[domain] ?: 0
 }

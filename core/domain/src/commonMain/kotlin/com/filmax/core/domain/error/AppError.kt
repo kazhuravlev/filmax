@@ -46,6 +46,20 @@ enum class AppError {
             }
         }
 
+        fun isHostFailure(cause: Throwable): Boolean {
+            val typed = ErrorClassification.classifier.classify(cause)
+            if (typed == null && isLocalFailure(cause)) return false
+            return when (typed ?: resolveHeuristically(cause.message, cause)) {
+                Offline, Timeout, Server -> true
+                NotFound, Empty, Premium, Region, Auth, Playback -> false
+            }
+        }
+
+        private fun isLocalFailure(cause: Throwable): Boolean =
+            cause is IllegalStateException ||
+                cause is IllegalArgumentException ||
+                ErrorClassification.classifier.isLocalFailure(cause)
+
         fun fromHttpStatus(status: Int): AppError = when (status) {
             HttpStatus.UNAUTHORIZED -> Auth
             HttpStatus.PAYMENT_REQUIRED -> Premium
@@ -82,6 +96,8 @@ object HttpStatus {
 
 fun interface ErrorClassifier {
     fun classify(cause: Throwable): AppError?
+
+    fun isLocalFailure(cause: Throwable): Boolean = false
 }
 
 object ErrorClassification {

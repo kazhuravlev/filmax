@@ -87,6 +87,8 @@ import com.filmax.core.domain.cache.PosterSize
 import com.filmax.core.domain.catalog.model.Item
 import com.filmax.core.domain.catalog.model.ItemRating
 import com.filmax.core.domain.catalog.model.MediaTrack
+import com.filmax.core.domain.catalog.model.isSeries
+import com.filmax.core.domain.catalog.model.watchFraction
 import com.filmax.core.domain.person.CastMember
 import com.filmax.core.domain.user.model.BookmarkFolder
 import com.filmax.core.domain.watching.model.Continuation
@@ -120,13 +122,14 @@ import com.filmax.core.ui.components.GradientPosterPlaceholder
 import com.filmax.core.ui.components.HeroBackdrop
 import com.filmax.core.ui.components.PosterImage
 import com.filmax.core.ui.components.appErrorText
+import com.filmax.core.ui.components.displayTitle
+import com.filmax.core.ui.components.episodeLabel
 import com.filmax.feature.details.common.DetailsEvent
 import com.filmax.feature.details.common.DetailsScreenModel
 import com.filmax.feature.details.common.SeriesData
 import com.filmax.feature.details.common.WatchingActionState
 import com.filmax.feature.details.common.calculateSeriesData
 import com.filmax.feature.details.common.initials
-import com.filmax.feature.details.common.isSeries
 import com.filmax.feature.details.common.playLabel
 import com.filmax.feature.details.common.resolveCast
 import com.filmax.feature.details.common.resolveDirectors
@@ -764,7 +767,8 @@ private fun WatchingHeartButton(playback: HeroPlayback) {
     TvButton(
         text = when {
             playback.watchingAction.busy -> "Обновляем список…"
-            !playback.watchingAction.loaded -> "Повторить проверку"
+            !playback.watchingAction.loaded && playback.watchingAction.error != null -> "Повторить проверку"
+            !playback.watchingAction.loaded -> "Проверяем список…"
             playback.isWantToWatch -> "Я смотрю"
             else -> "Хочу посмотреть"
         },
@@ -1030,13 +1034,9 @@ private fun EpisodeCard(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val progress = if (episode.durationSeconds > 0) {
-        episode.watchedSeconds.toFloat() / episode.durationSeconds
-    } else {
-        0f
-    }
+    val progress = episode.watchFraction()
     TvProgressCard(
-        title = episode.title.ifBlank { "Серия ${episode.number}" },
+        title = episode.displayTitle(),
         meta = episodeMeta(episode),
         posterUrl = episode.thumbnail,
         progress = progress,
@@ -1337,6 +1337,6 @@ private fun metaParts(item: Item, series: SeriesData?): List<String> = buildList
 }
 
 private fun episodeMeta(episode: MediaTrack): String? = buildList {
-    if (episode.title.isNotBlank()) add("Серия ${episode.number}")
+    if (episode.title.isNotBlank()) add(episodeLabel(episode.number))
     episode.durationSeconds.takeIf { it > 0 }?.let { add("${it / SECONDS_IN_MINUTE} мин") }
 }.joinToString(" · ").ifBlank { null }

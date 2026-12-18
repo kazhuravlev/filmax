@@ -25,13 +25,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.filmax.core.domain.catalog.model.MediaTrack
-import com.filmax.core.domain.catalog.model.WatchStatus
+import com.filmax.core.domain.catalog.model.watchFraction
 import com.filmax.core.tv.designsystem.TvAccent
 import com.filmax.core.tv.designsystem.TvOnAccent
 import com.filmax.core.tv.designsystem.TvOnSurface
 import com.filmax.core.tv.designsystem.TvOnSurfaceVariant
 import com.filmax.core.tv.designsystem.TvSurface
 import com.filmax.core.tv.designsystem.TvSurfaceContainerHighest
+import com.filmax.core.ui.components.displayTitle
 
 @Composable
 internal fun EpisodesPanel(
@@ -115,7 +116,7 @@ private fun EpisodePanelRow(episode: MediaTrack, highlighted: Boolean, isCurrent
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                "${episode.number}. ${episode.title.ifBlank { "Серия ${episode.number}" }}",
+                "${episode.number}. ${episode.displayTitle()}",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal,
                 color = if (highlighted) TvOnAccent else TvOnSurface,
@@ -140,7 +141,7 @@ private fun EpisodePanelRow(episode: MediaTrack, highlighted: Boolean, isCurrent
 
 @Composable
 private fun EpisodeWatchBar(episode: MediaTrack, highlighted: Boolean) {
-    val fraction = episodeWatchFraction(episode)
+    val fraction = episode.watchFraction()
     val barColor = if (highlighted) TvOnAccent else TvAccent
     Box(
         Modifier
@@ -159,12 +160,6 @@ private fun EpisodeWatchBar(episode: MediaTrack, highlighted: Boolean) {
             )
         }
     }
-}
-
-private fun episodeWatchFraction(episode: MediaTrack): Float = when {
-    episode.watchStatus == WatchStatus.Finished -> 1f
-    episode.durationSeconds > 0 -> (episode.watchedSeconds.toFloat() / episode.durationSeconds).coerceIn(0f, 1f)
-    else -> 0f
 }
 
 private fun episodeDurationLabel(episode: MediaTrack): String =

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +50,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.filmax.core.domain.cache.ImageCacheKeys
 import com.filmax.core.domain.catalog.model.MediaTrack
 import com.filmax.core.domain.catalog.model.WatchStatus
+import com.filmax.core.domain.catalog.model.watchFraction
 import com.filmax.core.tv.designsystem.TvAccent
 import com.filmax.core.tv.designsystem.TvFocusCard
 import com.filmax.core.tv.designsystem.TvMetrics
@@ -63,6 +65,7 @@ import com.filmax.core.tv.designsystem.TvSurfaceContainerHighest
 import com.filmax.core.tv.designsystem.rememberTvScreenFocus
 import com.filmax.core.tv.designsystem.tvFocusGroup
 import com.filmax.core.ui.components.PosterImage
+import com.filmax.core.ui.components.episodeLabel
 import com.filmax.feature.details.common.formatResumePosition
 
 private val ColumnGap = 8.dp
@@ -94,6 +97,19 @@ internal data class SeasonsBrowserContent(
     val resumePositionSeconds: Int,
 )
 
+private fun SeasonsBrowserContent.resumeSeasonIndex(): Int =
+    seasons.indexOfFirst { season -> season.second.any { it.id == resumeId } }.coerceAtLeast(0)
+
+private fun SeasonsBrowserContent.startFocusKey(resumeSeasonIndex: Int): String? {
+    val season = seasons.getOrNull(resumeSeasonIndex) ?: return null
+    val episodes = season.second
+    return if (seasons.size > 1) {
+        seasonKey(season.first)
+    } else {
+        (episodes.firstOrNull { it.id == resumeId } ?: episodes.firstOrNull())?.let { episodeKey(it.id) }
+    }
+}
+
 @Composable
 internal fun TvSeasonsBrowserDialog(
     content: SeasonsBrowserContent,
@@ -118,17 +134,13 @@ internal fun TvSeasonsBrowserDialog(
 private fun SeasonsBrowser(content: SeasonsBrowserContent, onPlay: (MediaTrack) -> Unit) {
     val seasons = content.seasons
     val multiSeason = seasons.size > 1
-    var seasonIndex by rememberSaveable { mutableIntStateOf(0) }
-    var previewId by rememberSaveable { mutableStateOf<Int?>(null) }
+    val resumeSeasonIndex = remember(content) { content.resumeSeasonIndex() }
+    var seasonIndex by rememberSaveable { mutableIntStateOf(resumeSeasonIndex) }
+    var previewId by rememberSaveable { mutableStateOf(content.resumeId) }
     val episodes = seasons.getOrNull(seasonIndex)?.second.orEmpty()
     val preview = episodes.firstOrNull { it.id == previewId } ?: episodes.firstOrNull()
 
-    val startAt = if (multiSeason) {
-        seasonKey(seasons.first().first)
-    } else {
-        episodes.firstOrNull()?.let { episodeKey(it.id) }
-    }
-    val focus = rememberTvScreenFocus(startAt = startAt)
+    val focus = rememberTvScreenFocus(startAt = content.startFocusKey(resumeSeasonIndex))
     val episodesColumn = remember { FocusRequester() }
 
     val rowStyle = rowLabelStyle()
@@ -155,6 +167,7 @@ private fun SeasonsBrowser(content: SeasonsBrowserContent, onPlay: (MediaTrack) 
             SeasonsColumn(
                 seasons = seasons,
                 selectedIndex = seasonIndex,
+                initialIndex = resumeSeasonIndex,
                 width = seasonWidth,
                 focus = focus,
                 onSelect = { seasonIndex = it },
@@ -182,12 +195,14 @@ private fun SeasonsBrowser(content: SeasonsBrowserContent, onPlay: (MediaTrack) 
 private fun SeasonsColumn(
     seasons: List<Pair<Int, List<MediaTrack>>>,
     selectedIndex: Int,
+    initialIndex: Int,
     width: Dp,
     focus: TvScreenFocus,
     onSelect: (Int) -> Unit,
     onEnterEpisodes: () -> Unit,
 ) {
     LazyColumn(
+        state = rememberLazyListState(initialFirstVisibleItemIndex = scrollIndexFor(initialIndex)),
         modifier = Modifier.width(width).fillMaxHeight().tvFocusGroup(),
         contentPadding = PaddingValues(TvMetrics.FocusInset),
         verticalArrangement = Arrangement.spacedBy(RowGap),
@@ -203,6 +218,8 @@ private fun SeasonsColumn(
         }
     }
 }
+
+private fun scrollIndexFor(targetIndex: Int): Int = (targetIndex - 1).coerceAtLeast(0)
 
 private data class EpisodesColumnSpec(
     val episodes: List<MediaTrack>,
@@ -220,7 +237,9 @@ private fun EpisodesColumn(
     onPlay: (MediaTrack) -> Unit,
 ) {
     key(spec.seasonIndex) {
+        val resumeIndex = spec.episodes.indexOfFirst { it.id == spec.resumeId }
         LazyColumn(
+            state = rememberLazyListState(initialFirstVisibleItemIndex = scrollIndexFor(resumeIndex)),
             modifier = Modifier
                 .width(spec.width)
                 .fillMaxHeight()
@@ -235,7 +254,7 @@ private fun EpisodesColumn(
                         label = episodeLabel(episode.number),
                         subtitle = episode.title.takeIf { it.isNotBlank() },
                         selected = episode.id == spec.resumeId,
-                        progress = episodeProgress(episode),
+                        progress = episode.watchFraction(),
                     ),
                     onClick = { onPlay(episode) },
                     modifier = focus
@@ -379,18 +398,10 @@ private fun episodeKey(id: Int) = "episode:$id"
 
 private fun seasonLabel(number: Int): String = if (number > 0) "Сезон $number" else "Серии"
 
-private fun episodeLabel(number: Int): String = "Серия $number"
-
 private fun episodeTag(episode: MediaTrack): String = if (episode.seasonNumber > 0) {
     "${seasonLabel(episode.seasonNumber)} · ${episodeLabel(episode.number)}"
 } else {
     episodeLabel(episode.number)
-}
-
-private fun episodeProgress(episode: MediaTrack): Float = when {
-    episode.watchStatus == WatchStatus.Finished -> 1f
-    episode.durationSeconds > 0 -> (episode.watchedSeconds.toFloat() / episode.durationSeconds).coerceIn(0f, 1f)
-    else -> 0f
 }
 
 private fun previewMeta(episode: MediaTrack): String? = buildList {

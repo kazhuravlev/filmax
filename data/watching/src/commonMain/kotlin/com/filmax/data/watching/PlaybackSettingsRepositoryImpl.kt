@@ -9,8 +9,8 @@ import com.filmax.core.domain.playback.TitleTracks
 import com.filmax.core.domain.playback.TrackPreset
 import com.filmax.core.domain.playback.VoiceKey
 import com.russhwolf.settings.Settings
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal class PlaybackSettingsRepositoryImpl(
@@ -18,7 +18,7 @@ internal class PlaybackSettingsRepositoryImpl(
 ) : PlaybackSettingsRepository {
     private val state = MutableStateFlow(load())
 
-    override val settings: Flow<PlaybackSettings> = state.asStateFlow()
+    override val settings: StateFlow<PlaybackSettings> = state.asStateFlow()
 
     override suspend fun setQuality(quality: QualityPreference) = update { it.copy(quality = quality) }
 

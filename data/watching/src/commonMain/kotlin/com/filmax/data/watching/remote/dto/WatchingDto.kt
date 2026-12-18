@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 data class WatchingListResponseDto(
-    val items: List<WatchingItemDto>,
+    val items: List<WatchingItemDto> = emptyList(),
 )
 
 @Serializable

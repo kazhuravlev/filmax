@@ -2,9 +2,9 @@ package com.filmax.core.domain.watching.model
 
 import com.filmax.core.domain.catalog.CatalogRepository
 import com.filmax.core.domain.catalog.model.Item
-import com.filmax.core.domain.catalog.model.ItemType
 import com.filmax.core.domain.catalog.model.MediaTrack
 import com.filmax.core.domain.catalog.model.WatchStatus
+import com.filmax.core.domain.catalog.model.isSeries
 import com.filmax.core.domain.common.getOrNull
 import com.filmax.core.domain.tuning.PerformanceTuning
 import kotlinx.coroutines.async
@@ -35,7 +35,7 @@ fun calculateContinuation(item: Item, history: WatchHistory? = null): Continuati
         compareBy<MediaTrack> { it.seasonNumber }.thenBy { it.number }.thenBy { it.id },
     )
     val anchor = findAnchor(item, tracks, history) ?: return null
-    val isSeries = item.isSeriesForContinuation()
+    val isSeries = item.isSeries()
     val next = if (anchor.finished && isSeries) {
         tracks.drop(tracks.indexOf(anchor.track) + 1).firstOrNull { it.watchStatus != WatchStatus.Finished }
     } else {
@@ -112,7 +112,7 @@ fun isFinishedByPosition(positionSeconds: Int, durationSeconds: Int): Boolean =
 private fun findHistoryTrack(item: Item, tracks: List<MediaTrack>, progress: WatchProgress): MediaTrack? =
     tracks.firstOrNull { track ->
         track.number == progress.videoId && (progress.season == null || track.seasonNumber == progress.season)
-    } ?: tracks.firstOrNull().takeIf { !item.isSeriesForContinuation() }
+    } ?: tracks.firstOrNull().takeIf { !item.isSeries() }
 
 class ContinuationResolver(private val catalog: CatalogRepository) {
     suspend fun resolve(history: List<WatchHistory>): List<Continuation> = coroutineScope {
@@ -125,6 +125,3 @@ class ContinuationResolver(private val catalog: CatalogRepository) {
         }.awaitAll().filterNotNull()
     }
 }
-
-private fun Item.isSeriesForContinuation(): Boolean =
-    type == ItemType.SERIES || type == ItemType.ANIME || type == ItemType.DOCUMENTARY

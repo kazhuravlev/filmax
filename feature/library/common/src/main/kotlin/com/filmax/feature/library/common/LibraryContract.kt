@@ -32,6 +32,7 @@ data class LibraryState(
     val favorites: List<FavoriteItem> = emptyList(),
     val watching: List<WatchingItem> = emptyList(),
     val history: List<WatchHistory> = emptyList(),
+    val historyLoading: Boolean = true,
     val watchLaterRail: List<Item> = emptyList(),
     val titleDetails: Map<Int, Item> = emptyMap(),
     val lists: List<BookmarkFolder> = emptyList(),

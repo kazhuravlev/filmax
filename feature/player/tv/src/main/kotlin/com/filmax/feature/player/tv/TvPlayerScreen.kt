@@ -5,7 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.filmax.core.domain.catalog.model.MediaTrack
+import com.filmax.core.domain.catalog.model.groupedBySeason
 import com.filmax.core.domain.playback.PlaybackSettings
+import com.filmax.core.ui.components.displayTitle
+import com.filmax.core.ui.components.episodeLabel
 import com.filmax.feature.player.common.PlaybackSpeeds
 import com.filmax.feature.player.common.PlayerEvent
 import com.filmax.feature.player.common.PlayerScreenModel
@@ -17,6 +20,7 @@ fun TvPlayerScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPlayEpisode: ((season: Int, videoId: Int) -> Unit)? = null,
+    onOpenDetails: (() -> Unit)? = null,
     screenModel: PlayerScreenModel = koinViewModel(),
 ) {
     val state by screenModel.collectAsState()
@@ -29,6 +33,7 @@ fun TvPlayerScreen(
         state = state,
         episodesPanel = episodesPanel,
         onPlayEpisode = onPlayEpisode,
+        onOpenDetails = onOpenDetails,
         dispatch = screenModel::dispatch,
     )
     val next = state.nextTrack
@@ -40,7 +45,7 @@ fun TvPlayerScreen(
         loading = state.loading,
         error = appError,
         subscriptionRequired = state.subscriptionRequired,
-        autoNextLabel = next?.let { "Дальше: ${it.number}. ${it.title.ifBlank { "Серия ${it.number}" }}" },
+        autoNextLabel = next?.let { "Дальше: ${it.number}. ${it.displayTitle()}" },
         menu = menu,
         onSignal = { signal -> screenModel.dispatch(signal.toEvent()) },
         onBack = onBack,
@@ -58,6 +63,7 @@ private fun playerMenu(
     state: PlayerState,
     episodesPanel: EpisodesPanelData?,
     onPlayEpisode: ((season: Int, videoId: Int) -> Unit)?,
+    onOpenDetails: (() -> Unit)?,
     dispatch: (PlayerEvent) -> Unit,
 ): PlayerActions = PlayerActions(
     items = buildList {
@@ -68,6 +74,7 @@ private fun playerMenu(
         if (state.nextTrack != null && onPlayEpisode != null) add(SettingsAction.NextEpisode)
         add(SettingsAction.Quality)
         if (episodesPanel != null) add(SettingsAction.Episodes)
+        if (onOpenDetails != null) add(SettingsAction.Details)
     },
     options = { action -> action.options(state) },
     selected = { action -> action.selected(state) },
@@ -80,13 +87,16 @@ private fun playerMenu(
     } else {
         null
     },
+    onOpenDetails = { onOpenDetails?.invoke() },
     episodes = episodesPanel,
     enabled = { action ->
         when (action) {
             SettingsAction.Audio -> state.audioTracks.size > 1
             SettingsAction.Subtitle -> state.subtitles.size > 1
             SettingsAction.Quality -> state.qualities.size > 1
-            SettingsAction.Preset, SettingsAction.Speed, SettingsAction.Episodes, SettingsAction.NextEpisode -> true
+            SettingsAction.Preset, SettingsAction.Speed, SettingsAction.Episodes, SettingsAction.NextEpisode,
+            SettingsAction.Details,
+            -> true
         }
     },
 )
@@ -97,10 +107,7 @@ private fun episodesPanelData(
     onPlayEpisode: ((season: Int, videoId: Int) -> Unit)?,
 ): EpisodesPanelData? {
     if (tracks.size < 2 || onPlayEpisode == null) return null
-    val seasons = tracks
-        .groupBy { it.seasonNumber }
-        .toSortedMap()
-        .map { (number, episodes) -> number to episodes.sortedBy { it.number } }
+    val seasons = tracks.groupedBySeason()
     val seasonIndex = seasons.indexOfFirst { it.first == track?.seasonNumber }.coerceAtLeast(0)
     val episodeIndex = seasons.getOrNull(seasonIndex)?.second.orEmpty()
         .indexOfFirst { it.id == track?.id }
@@ -116,12 +123,13 @@ private fun episodesPanelData(
 
 private fun playerSubtitle(state: PlayerState): String {
     val track = state.track ?: return ""
-    val episodeTitle = track.title.takeIf { it.isNotBlank() && it != "Серия ${track.number}" }
+    val episodeTitle = track.title.takeIf { it.isNotBlank() && it != episodeLabel(track.number) }
     return when {
         track.seasonNumber > 0 ->
-            listOfNotNull("Сезон ${track.seasonNumber} · Серия ${track.number}", episodeTitle).joinToString(" · ")
+            listOfNotNull("Сезон ${track.seasonNumber} · ${episodeLabel(track.number)}", episodeTitle)
+                .joinToString(" · ")
         state.item?.tracklist.orEmpty().size > 1 ->
-            listOfNotNull("Серия ${track.number}", episodeTitle).joinToString(" · ")
+            listOfNotNull(episodeLabel(track.number), episodeTitle).joinToString(" · ")
         else -> listOfNotNull(state.item?.year?.takeIf { it > 0 }?.toString(), state.currentQuality?.label)
             .joinToString(" · ")
     }
@@ -133,7 +141,7 @@ private fun SettingsAction.options(state: PlayerState): List<PlayerChoice> = whe
     SettingsAction.Audio -> state.audioTracks.map { it.toChoice() }
     SettingsAction.Subtitle -> state.subtitles.map { it.toChoice() }
     SettingsAction.Speed -> PlaybackSpeeds.options.map { it.toChoice() }
-    SettingsAction.Episodes, SettingsAction.NextEpisode -> emptyList()
+    SettingsAction.Episodes, SettingsAction.NextEpisode, SettingsAction.Details -> emptyList()
 }
 
 private fun SettingsAction.selected(state: PlayerState): PlayerChoice? = when (this) {
@@ -142,7 +150,7 @@ private fun SettingsAction.selected(state: PlayerState): PlayerChoice? = when (t
     SettingsAction.Audio -> state.currentAudio?.toChoice()
     SettingsAction.Subtitle -> state.currentSubtitle.toChoice()
     SettingsAction.Speed -> PlaybackSpeeds.optionFor(state.currentSpeed).toChoice()
-    SettingsAction.Episodes, SettingsAction.NextEpisode -> null
+    SettingsAction.Episodes, SettingsAction.NextEpisode, SettingsAction.Details -> null
 }
 
 private fun presetEvent(index: Int): PlayerEvent? =
@@ -154,5 +162,5 @@ private fun SettingsAction.toEvent(state: PlayerState, index: Int): PlayerEvent?
     SettingsAction.Audio -> state.audioTracks.getOrNull(index)?.let(PlayerEvent::SelectAudio)
     SettingsAction.Subtitle -> state.subtitles.getOrNull(index)?.let(PlayerEvent::SelectSubtitle)
     SettingsAction.Speed -> PlaybackSpeeds.options.getOrNull(index)?.let { PlayerEvent.SetSpeed(it.value) }
-    SettingsAction.Episodes, SettingsAction.NextEpisode -> null
+    SettingsAction.Episodes, SettingsAction.NextEpisode, SettingsAction.Details -> null
 }

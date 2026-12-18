@@ -30,6 +30,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.filmax.app.navigation.AuthStateNavigation
 import com.filmax.app.navigation.RootScreenModel
 import com.filmax.app.navigation.navEnter
@@ -244,5 +245,18 @@ private fun NavGraphBuilder.tvDestinations(
                 popUpTo<PlayerRoute> { inclusive = true }
             }
         },
+        onOpenDetails = { itemId -> navController.openDetailsFromPlayer(itemId) },
     )
+}
+
+private fun NavHostController.openDetailsFromPlayer(itemId: Int) {
+    val previous = previousBackStackEntry
+    val cameFromDetails = previous != null &&
+        previous.destination.hasRoute<DetailsRoute>() &&
+        previous.toRoute<DetailsRoute>().itemId == itemId
+    if (cameFromDetails) {
+        popBackStack()
+    } else {
+        navigate(DetailsRoute(itemId)) { popUpTo<PlayerRoute> { inclusive = true } }
+    }
 }

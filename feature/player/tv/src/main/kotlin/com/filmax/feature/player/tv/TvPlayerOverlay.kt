@@ -500,6 +500,7 @@ private fun SettingsAction.buttonValue(menu: PlayerActions): String = when (this
         menu.selected(this)?.label ?: NO_VALUE_CAPTION
     SettingsAction.Episodes -> "Выбрать"
     SettingsAction.NextEpisode -> "Далее"
+    SettingsAction.Details -> "Открыть"
 }
 
 @Composable
