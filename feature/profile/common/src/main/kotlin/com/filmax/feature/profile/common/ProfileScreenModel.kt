@@ -6,6 +6,7 @@ import com.filmax.core.domain.cache.ImageCacheRepository
 import com.filmax.core.domain.cache.ImageProxyRepository
 import com.filmax.core.domain.cache.ItemDetailsCache
 import com.filmax.core.domain.cache.TechOverlaySettings
+import com.filmax.core.domain.cache.VideoCacheRepository
 import com.filmax.core.domain.common.RequestResult
 import com.filmax.core.domain.favorites.FavoritesRepository
 import com.filmax.core.domain.network.ApiHostRepository
@@ -30,6 +31,7 @@ class ProfileScreenModel(
     private val backgroundFetch: BackgroundFetchSettings,
     private val itemCache: ItemDetailsCache,
     private val techOverlay: TechOverlaySettings,
+    private val videoCache: VideoCacheRepository,
 ) : BaseScreenModel<ProfileState, ProfileSideEffect, ProfileEvent>(ProfileState()) {
     init {
         onFetchData()
@@ -41,6 +43,16 @@ class ProfileScreenModel(
         observeImageCacheStats()
         observeItemCache()
         observeTechOverlay()
+        observeVideoCache()
+    }
+
+    private fun observeVideoCache() {
+        screenModelScope { videoCache.refreshStats() }
+        screenModelScope {
+            videoCache.stats.collect { stats ->
+                updateState { it.copy(videoCacheStats = stats) }
+            }
+        }
     }
 
     private fun observeFavorites() {
@@ -120,7 +132,17 @@ class ProfileScreenModel(
             is ProfileEvent.SetBackgroundFetchEnabled -> setBackgroundFetchEnabled(event.enabled)
             is ProfileEvent.SetTechOverlayEnabled -> setTechOverlayEnabled(event.enabled)
             ProfileEvent.ClearItemCache -> clearItemCache()
+            is ProfileEvent.SetVideoPrefetch -> setVideoPrefetch(event.enabled)
+            ProfileEvent.ClearVideoCache -> clearVideoCache()
         }
+    }
+
+    private fun setVideoPrefetch(enabled: Boolean) = screenModelScope {
+        playbackSettings.setVideoPrefetch(enabled)
+    }
+
+    private fun clearVideoCache() = screenModelScope {
+        videoCache.clear()
     }
 
     private fun clearItemCache() = screenModelScope {

@@ -272,6 +272,15 @@ section current when you learn something new about the backend or the platform.
 - Speculative prefetch: focusing "Play" and the auto-next banner call
   `getItemDetails(forceRefresh = true)`; `CatalogRepositoryImpl` adopts that response for 45 s and
   collapses concurrent requests for one id into one network call.
+- Video cache (`feature:player:common/cache`): one `SimpleCache` in `cacheDir/video` (system-clearable),
+  LRU limit computed once per process as free space + existing cache − 1 GB; below 256 MB the cache is
+  off and the player streams directly. `.m3u8` manifests always bypass the cache; segments are keyed by
+  full URL. With `PlaybackSettings.videoPrefetch` on, `PlaybackPrefetcher` downloads the playing
+  variant + audio rendition ahead of the playhead to the end (pausing while the player buffers), then
+  `NextEpisodePrefetcher` caches the first 3 min of the next episode and leaves a `StreamHandoff`
+  (item + exact URL) so the next player session starts without `items/{id}`; a failed handoff URL
+  falls back to a fresh load. The player forces the highest supported bitrate while the cache is on.
+  All numbers are in `PerformanceTuning.VideoCache`.
 - `DataInvalidation` marks a domain dirty after a mutation on one screen; the reader screen
   refreshes silently on return.
 - Design: strict monochrome, white accent; red only for errors/destructive actions and the

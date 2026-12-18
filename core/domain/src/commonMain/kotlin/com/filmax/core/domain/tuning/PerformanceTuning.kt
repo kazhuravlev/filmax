@@ -47,6 +47,30 @@ object PerformanceTuning {
         const val MEMORY_CACHE_SIZE_PERCENT = 0.15
     }
 
+    object VideoCache {
+        const val DISK_RESERVE_BYTES = 1024L * 1024 * 1024
+
+        const val MIN_BUDGET_BYTES = 256L * 1024 * 1024
+
+        const val LOW_DISK_BYTES = 768L * 1024 * 1024
+
+        const val PLAYHEAD_LEAD_MS = 60_000L
+
+        const val NEXT_EPISODE_HEAD_MS = 180_000L
+
+        const val NEXT_EPISODE_ESTIMATE_MARGIN = 1.5
+
+        const val PROGRESSIVE_HEAD_FALLBACK_BYTES = 64L * 1024 * 1024
+
+        const val HANDOFF_TTL_MS = 60L * 60 * 1000
+
+        const val BUFFERING_POLL_MS = 500L
+
+        const val MAX_SEGMENT_FAILURES = 5
+
+        const val SEGMENT_RETRY_DELAY_MS = 3_000L
+    }
+
     object Warmup {
         const val START_DELAY_MS = 3_000L
     }

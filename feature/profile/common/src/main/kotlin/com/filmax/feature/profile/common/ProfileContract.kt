@@ -1,6 +1,7 @@
 package com.filmax.feature.profile.common
 
 import com.filmax.core.domain.cache.ImageCacheStats
+import com.filmax.core.domain.cache.VideoCacheStats
 import com.filmax.core.domain.playback.PlaybackSettings
 import com.filmax.core.domain.playback.PlayerUi
 import com.filmax.core.domain.playback.QualityPreference
@@ -20,6 +21,7 @@ data class ProfileState(
     val techOverlayEnabled: Boolean = false,
     val imageCacheStats: ImageCacheStats = ImageCacheStats(),
     val itemCacheCount: Int = 0,
+    val videoCacheStats: VideoCacheStats = VideoCacheStats(),
     val loading: Boolean = true,
     val error: String? = null,
 )
@@ -39,6 +41,8 @@ sealed interface ProfileEvent {
     data class SetBackgroundFetchEnabled(val enabled: Boolean) : ProfileEvent
     data class SetTechOverlayEnabled(val enabled: Boolean) : ProfileEvent
     data object ClearItemCache : ProfileEvent
+    data class SetVideoPrefetch(val enabled: Boolean) : ProfileEvent
+    data object ClearVideoCache : ProfileEvent
 }
 
 sealed interface ProfileSideEffect {

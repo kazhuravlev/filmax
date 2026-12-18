@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.filmax.core.domain.cache.VideoCacheStats
 import com.filmax.core.domain.playback.PlaybackSettings
 import com.filmax.core.domain.playback.QualityPreference
 import com.filmax.core.domain.user.model.UserProfile
@@ -204,6 +205,8 @@ private data class ProfileActions(
     val onToggleBackgroundFetch: () -> Unit,
     val onToggleTechOverlay: () -> Unit,
     val onClearItemCache: () -> Unit,
+    val onToggleVideoPrefetch: () -> Unit,
+    val onClearVideoCache: () -> Unit,
 )
 
 private fun profileActions(
@@ -246,6 +249,10 @@ private fun profileActions(
         screenModel.dispatch(ProfileEvent.SetTechOverlayEnabled(!state.techOverlayEnabled))
     },
     onClearItemCache = { screenModel.dispatch(ProfileEvent.ClearItemCache) },
+    onToggleVideoPrefetch = {
+        screenModel.dispatch(ProfileEvent.SetVideoPrefetch(!state.playback.videoPrefetch))
+    },
+    onClearVideoCache = { screenModel.dispatch(ProfileEvent.ClearVideoCache) },
 )
 
 @Composable
@@ -261,6 +268,17 @@ private fun PlaybackRows(state: ProfileState, actions: ProfileActions) {
     SettingRow(
         spec = SettingRowSpec(label = "Интерфейс плеера", value = state.playback.playerUi.label),
         onClick = actions.onCyclePlayerUi,
+    )
+    SettingRow(
+        spec = SettingRowSpec(label = "Загрузка видео наперёд", value = onOff(state.playback.videoPrefetch)),
+        onClick = actions.onToggleVideoPrefetch,
+    )
+    SettingRow(
+        spec = SettingRowSpec(
+            label = "Сбросить кеш видео (${videoCacheLabel(state.videoCacheStats)})",
+            labelColor = TvError,
+        ),
+        onClick = actions.onClearVideoCache,
     )
     SettingRow(
         spec = SettingRowSpec(
@@ -394,5 +412,16 @@ private fun <T> next(options: List<T>, current: T): T {
 }
 
 private fun apiHostLabel(host: String): String = host.removePrefix("https://").removePrefix("http://")
+
+private const val BYTES_IN_GB = 1024.0 * 1024.0 * 1024.0
+
+private fun videoCacheLabel(stats: VideoCacheStats): String {
+    val used = stats.sizeBytes / BYTES_IN_GB
+    return if (stats.maxSizeBytes <= 0L) {
+        String.format(Locale.US, "%.1f ГБ, мало места на диске", used)
+    } else {
+        String.format(Locale.US, "%.1f из %.1f ГБ", used, stats.maxSizeBytes / BYTES_IN_GB)
+    }
+}
 
 private fun onOff(enabled: Boolean): String = if (enabled) "Вкл" else "Выкл"

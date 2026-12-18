@@ -109,6 +109,7 @@ data class PlaybackSettings(
     val quality: QualityPreference = QualityPreference.Auto,
     val preset: TrackPreset? = null,
     val playerUi: PlayerUi = PlayerUi.Default,
+    val videoPrefetch: Boolean = true,
 ) {
     val presetLabel: String get() = preset?.label ?: PresetAuto
 
@@ -129,6 +130,8 @@ interface PlaybackSettingsRepository {
     suspend fun setPreset(preset: TrackPreset?)
 
     suspend fun setPlayerUi(ui: PlayerUi)
+
+    suspend fun setVideoPrefetch(enabled: Boolean)
 
     suspend fun titleTracksFor(itemId: Int): TitleTracks?
 

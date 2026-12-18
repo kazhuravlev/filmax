@@ -9,21 +9,21 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.navigation.toRoute
 import com.filmax.core.domain.cache.ImagePrefetchThrottle
 import com.filmax.core.domain.catalog.CatalogRepository
-import com.filmax.core.domain.catalog.model.AudioTrack
+import com.filmax.core.domain.catalog.model.Item
 import com.filmax.core.domain.catalog.model.MediaTrack
 import com.filmax.core.domain.common.ErrorReporting
 import com.filmax.core.domain.common.RequestResult
 import com.filmax.core.domain.error.AppError
 import com.filmax.core.domain.error.RequestFailure
 import com.filmax.core.domain.playback.AudioPreference
+import com.filmax.core.domain.playback.PlaybackSettings
 import com.filmax.core.domain.playback.PlaybackSettingsRepository
-import com.filmax.core.domain.playback.QualityPreference
 import com.filmax.core.domain.playback.SubtitleKey
 import com.filmax.core.domain.playback.TitleTracks
-import com.filmax.core.domain.playback.TrackLanguage
 import com.filmax.core.domain.playback.TrackPreset
 import com.filmax.core.domain.playback.VoiceKey
 import com.filmax.core.domain.user.UserRepository
@@ -32,25 +32,76 @@ import com.filmax.core.domain.watching.model.isFinishedByPosition
 import com.filmax.core.presentation.BaseScreenModel
 import com.filmax.core.presentation.DataDomain
 import com.filmax.core.presentation.DataInvalidation
+import com.filmax.feature.player.common.cache.NextEpisodePrefetcher
+import com.filmax.feature.player.common.cache.NextEpisodeRequest
+import com.filmax.feature.player.common.cache.PlaybackPrefetcher
+import com.filmax.feature.player.common.cache.Playhead
+import com.filmax.feature.player.common.cache.StreamHandoff
+import com.filmax.feature.player.common.cache.TrackRef
+import com.filmax.feature.player.common.cache.VideoCache
+import com.filmax.feature.player.common.cache.downloadPlan
 import com.filmax.feature.player.common.navigation.PlayerRoute
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LongParameterList")
 class PlayerScreenModel(
     savedStateHandle: SavedStateHandle,
     private val catalog: CatalogRepository,
     private val watching: WatchingRepository,
     private val playbackSettings: PlaybackSettingsRepository,
     private val userRepository: UserRepository,
+    private val videoCache: VideoCache,
     context: Context,
 ) : BaseScreenModel<PlayerState, PlayerSideEffect, PlayerEvent>(PlayerState()) {
     private val route = savedStateHandle.toRoute<PlayerRoute>()
 
+    private val cacheEnabled = playbackSettings.settings.value.videoPrefetch
+
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setSeekBackIncrementMs(SEEK_INCREMENT_MS)
         .setSeekForwardIncrementMs(SEEK_INCREMENT_MS)
+        .apply {
+            if (cacheEnabled) {
+                setMediaSourceFactory(
+                    DefaultMediaSourceFactory(context).setDataSourceFactory(videoCache.playerDataSourceFactory()),
+                )
+            }
+        }
         .build()
+
+    private val prefetcher: PlaybackPrefetcher? = if (cacheEnabled) {
+        PlaybackPrefetcher(
+            scope = screenModelScope,
+            cache = videoCache,
+            nextEpisode = NextEpisodePrefetcher(catalog, playbackSettings, videoCache),
+            playhead = {
+                withContext(Dispatchers.Main.immediate) {
+                    Playhead(
+                        positionMs = player.currentPosition,
+                        durationMs = player.duration,
+                        buffering = player.playbackState == Player.STATE_BUFFERING,
+                    )
+                }
+            },
+            nextRequest = {
+                withContext(Dispatchers.Main.immediate) {
+                    state.nextTrack?.let { next ->
+                        NextEpisodeRequest(route.itemId, next.seasonNumber, next.number, streamVariantIndex)
+                    }
+                }
+            },
+        )
+    } else {
+        null
+    }
+
+    private var handoffActive = false
+
+    private var restartPositionMs: Long? = null
 
     private var globalPreset: TrackPreset? = null
 
@@ -79,7 +130,11 @@ class PlayerScreenModel(
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 ErrorReporting.reporter.report(RequestFailure.of(AppError.Playback, error))
-                if (!playNextStreamVariant()) {
+                if (handoffActive) {
+                    handoffActive = false
+                    restartPositionMs = player.currentPosition.takeIf { it > 0 }
+                    loadAndPlay()
+                } else if (!playNextStreamVariant()) {
                     screenModelScope { showError(AppError.Playback) }
                 }
             }
@@ -87,6 +142,7 @@ class PlayerScreenModel(
             override fun onTracksChanged(tracks: Tracks) {
                 lastTracks = tracks
                 applyTracks(tracks)
+                prefetcher?.onPlanChanged(player.downloadPlan())
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -129,48 +185,29 @@ class PlayerScreenModel(
 
     override fun onFetchData() {
         checkSubscription()
+        loadAndPlay()
+    }
+
+    private fun loadAndPlay() {
         screenModelScope { _ ->
             val settings = playbackSettings.settings.first()
             globalPreset = settings.preset
             titleTracks = playbackSettings.titleTracksFor(route.itemId)
+            val cacheWarmUp = if (cacheEnabled) async { videoCache.warmUp() } else null
+            val handoff = if (cacheEnabled) {
+                videoCache.takeHandoff(TrackRef(route.itemId, route.season, route.videoId))
+            } else {
+                null
+            }
+            if (handoff != null) {
+                cacheWarmUp?.await()
+                startPlayback(handoff.item, settings, handoff)
+                return@screenModelScope
+            }
             when (val result = catalog.getItemDetails(route.itemId, forceRefresh = true)) {
                 is RequestResult.Success -> {
-                    val item = result.data
-                    val trackIndex = item.tracklist.indexOfFirst { it.matchesRoute(route) }.coerceAtLeast(0)
-                    val track = item.tracklist.getOrNull(trackIndex)
-                    selectedTrack = track
-
-                    val qualities = streamQualities(track)
-                    val preferred = when (val quality = settings.quality) {
-                        QualityPreference.Auto -> null
-                        is QualityPreference.Fixed -> qualities.firstOrNull { it.label == quality.label }
-                    }
-                    val initial = preferred ?: qualities.firstOrNull()
-
-                    updateState {
-                        it.copy(
-                            loading = false,
-                            item = item,
-                            track = track,
-                            previousTrack = item.tracklist.getOrNull(trackIndex - 1),
-                            nextTrack = item.tracklist.getOrNull(trackIndex + 1),
-                            streamUrl = initial?.url,
-                            qualities = qualities,
-                            currentQuality = initial,
-                        )
-                    }
-
-                    if (initial != null) {
-                        streamVariantIndex = 0
-                        reportPlaybackStart(initial)
-                        player.setMediaItem(buildMediaItem(initial.url))
-                        player.prepare()
-                        applyAudioPreference()
-                        route.resumePositionSeconds
-                            .takeIf { it > 0 }
-                            ?.let { player.seekTo(it * MILLIS_IN_SECOND) }
-                        player.playWhenReady = true
-                    }
+                    cacheWarmUp?.await()
+                    startPlayback(result.data, settings, handoff = null)
                 }
 
                 is RequestResult.Error -> {
@@ -181,12 +218,43 @@ class PlayerScreenModel(
         }
     }
 
-    private fun streamQualities(track: MediaTrack?): List<StreamQuality> =
-        track?.files.orEmpty().mapNotNull { file ->
-            listOfNotNull(file.hls4, file.hls, file.http)
-                .takeIf { it.isNotEmpty() }
-                ?.let { StreamQuality(file.quality, it) }
+    private suspend fun startPlayback(item: Item, settings: PlaybackSettings, handoff: StreamHandoff?) {
+        val trackIndex = item.tracklist.indexOfFirst { it.matchesRoute(route) }.coerceAtLeast(0)
+        val track = item.tracklist.getOrNull(trackIndex)
+        selectedTrack = track
+
+        val qualities = track.streamQualities()
+        val handoffQuality = qualities.firstOrNull { it.label == handoff?.qualityLabel }
+        val initial = handoffQuality ?: qualities.preferred(settings.quality)
+        val url = if (handoff != null && handoffQuality != null) handoff.url else initial?.url
+        handoffActive = handoffQuality != null
+
+        updateState {
+            it.copy(
+                loading = false,
+                item = item,
+                track = track,
+                previousTrack = item.tracklist.getOrNull(trackIndex - 1),
+                nextTrack = item.tracklist.getOrNull(trackIndex + 1),
+                streamUrl = url,
+                qualities = qualities,
+                currentQuality = initial,
+            )
         }
+
+        if (initial != null && url != null) {
+            streamVariantIndex = initial.urls.indexOf(url).coerceAtLeast(0)
+            reportPlaybackStart(initial, url)
+            player.setMediaItem(buildMediaItem(url))
+            player.prepare()
+            applyAudioPreference()
+            (restartPositionMs ?: (route.resumePositionSeconds * MILLIS_IN_SECOND))
+                .takeIf { it > 0 }
+                ?.let(player::seekTo)
+            restartPositionMs = null
+            player.playWhenReady = true
+        }
+    }
 
     private fun selectQuality(quality: StreamQuality) {
         if (quality == state.currentQuality) return
@@ -201,9 +269,10 @@ class PlayerScreenModel(
         screenModelScope { _ -> updateState { it.copy(currentQuality = quality, streamUrl = quality.url) } }
     }
 
-    private fun reportPlaybackStart(initial: StreamQuality) {
+    private fun reportPlaybackStart(initial: StreamQuality, url: String) {
         ErrorReporting.reporter.log(
-            "player: start item=${route.itemId} quality=${initial.label} host=${urlHost(initial.url)}",
+            "player: start item=${route.itemId} quality=${initial.label} host=${urlHost(url)} " +
+                "prefetched=$handoffActive",
         )
     }
 
@@ -233,7 +302,11 @@ class PlayerScreenModel(
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
             .build()
-        currentVoiceKey = voiceKey(option.groupIndex, group, selectedTrack?.audios.orEmpty())
+        currentVoiceKey = voiceKey(
+            option.groupIndex,
+            group.getTrackFormat(0).language,
+            selectedTrack?.audios.orEmpty(),
+        )
         rememberCustomTracks()
         screenModelScope { _ -> updateState { it.copy(currentAudio = option) } }
     }
@@ -260,12 +333,14 @@ class PlayerScreenModel(
         val apiAudios = selectedTrack?.audios.orEmpty()
         val audioOptions = audioGroups.mapIndexed { index, group ->
             AudioOption(
-                label = audioLabel(index, group, apiAudios),
+                label = audioLabel(index, group.getTrackFormat(0).language, apiAudios),
                 groupIndex = index,
-                lang = audioLanguage(index, group, apiAudios),
+                lang = audioLanguage(index, group.getTrackFormat(0).language, apiAudios),
             )
         }
-        val voiceKeys = audioGroups.indices.map { voiceKey(it, audioGroups[it], apiAudios) }
+        val voiceKeys = audioGroups.indices.map { index ->
+            voiceKey(index, audioGroups[index].getTrackFormat(0).language, apiAudios)
+        }
         val subtitleOptions = subtitleOptions()
 
         val resolution = resolveTracks(
@@ -306,7 +381,7 @@ class PlayerScreenModel(
             repeat(group.length) { trackIndex ->
                 val format = group.getTrackFormat(trackIndex)
                 val label = format.label?.takeIf { it.isNotBlank() }
-                    ?: langDisplay(format.language)
+                    ?: subtitleLanguageDisplay(format.language)
                 add(
                     SubtitleOption.Track(
                         label = label,
@@ -334,6 +409,7 @@ class PlayerScreenModel(
             is AudioPreference.Language -> audio.language.code
         }
         hint?.let { builder.setPreferredAudioLanguage(it) }
+        if (cacheEnabled) builder.setForceHighestSupportedBitrate(true)
         builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         player.trackSelectionParameters = builder.build()
     }
@@ -406,35 +482,5 @@ class PlayerScreenModel(
         const val PROGRESS_STEP_SECONDS = 5
 
         const val MIN_SECONDS_BEFORE_FIRST_SAVE = 15
-
-        fun langDisplay(code: String?): String =
-            TrackLanguage.fromCode(code)?.display ?: code?.takeIf { it.isNotBlank() } ?: "Субтитры"
-
-        fun audioDisplay(code: String?): String =
-            TrackLanguage.fromCode(code)?.display ?: code?.takeIf { it.isNotBlank() } ?: AudioPreference.Original.label
-
-        fun audioLanguage(groupIndex: Int, group: Tracks.Group, apiAudios: List<AudioTrack>): String? {
-            val meta = apiAudios.firstOrNull { it.index == groupIndex + 1 }
-            return meta?.lang ?: group.getTrackFormat(0).language
-        }
-
-        fun audioLabel(groupIndex: Int, group: Tracks.Group, apiAudios: List<AudioTrack>): String {
-            val meta = apiAudios.firstOrNull { it.index == groupIndex + 1 }
-            val parts = buildList {
-                add(audioDisplay(audioLanguage(groupIndex, group, apiAudios)))
-                meta?.voiceType?.let { add(it) }
-                meta?.voiceAuthor?.let { add(it) }
-            }.distinct()
-            return "${groupIndex + 1}. ${parts.joinToString(" · ")}"
-        }
-
-        fun voiceKey(groupIndex: Int, group: Tracks.Group, apiAudios: List<AudioTrack>): VoiceKey {
-            val meta = apiAudios.firstOrNull { it.index == groupIndex + 1 }
-            val language = audioLanguage(groupIndex, group, apiAudios)
-            return VoiceKey(
-                listOf(language.orEmpty(), meta?.voiceType.orEmpty(), meta?.voiceAuthor.orEmpty())
-                    .joinToString("|"),
-            )
-        }
     }
 }
