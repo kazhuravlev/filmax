@@ -40,6 +40,11 @@ internal fun variantRole(index: Int): String = "v$index"
 
 internal fun audioRole(index: Int): String = "a$index"
 
+internal fun subtitleRole(index: Int): String = "s$index"
+
+internal fun manifestKey(streamId: String, role: String? = null): String =
+    if (role == null) "$streamId/m" else "$streamId/$role/m"
+
 internal fun HlsMultivariantPlaylist.roleOf(playlistUri: Uri): String? {
     val variant = variants.indexOfFirst { it.url == playlistUri }
     val audio = audios.indexOfFirst { it.url == playlistUri }
@@ -60,6 +65,22 @@ internal class StableCacheKeys : CacheKeyFactory {
     fun bind(url: String, key: String) {
         keys[url] = key
     }
+
+    @Synchronized
+    fun bindManifests(streamId: String, playlist: HlsMultivariantPlaylist) {
+        playlist.variants.forEachIndexed { index, variant ->
+            keys[variant.url.toString()] = manifestKey(streamId, variantRole(index))
+        }
+        playlist.audios.forEachIndexed { index, rendition ->
+            rendition.url?.let { keys[it.toString()] = manifestKey(streamId, audioRole(index)) }
+        }
+        playlist.subtitles.forEachIndexed { index, rendition ->
+            rendition.url?.let { keys[it.toString()] = manifestKey(streamId, subtitleRole(index)) }
+        }
+    }
+
+    @Synchronized
+    fun boundKey(uri: Uri): String? = keys[uri.toString()]
 
     @Synchronized
     fun register(streamId: String, role: String, playlist: HlsMediaPlaylist) {
@@ -107,6 +128,7 @@ internal class KeyRegisteringParserFactory(
     ): ParsingLoadable.Parser<HlsPlaylist> = ParsingLoadable.Parser { uri, input ->
         parser.parse(uri, input).also { playlist ->
             val id = streamId()
+            if (playlist is HlsMultivariantPlaylist && id != null) keys.bindManifests(id, playlist)
             val role = if (multivariant == null) SINGLE_PLAYLIST_ROLE else multivariant.roleOf(uri)
             if (playlist is HlsMediaPlaylist && id != null && role != null) keys.register(id, role, playlist)
         }

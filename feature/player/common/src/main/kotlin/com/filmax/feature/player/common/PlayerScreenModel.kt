@@ -8,6 +8,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.navigation.toRoute
 import com.filmax.core.domain.cache.ImagePrefetchThrottle
@@ -25,6 +26,7 @@ import com.filmax.core.domain.playback.SubtitleKey
 import com.filmax.core.domain.playback.TitleTracks
 import com.filmax.core.domain.playback.TrackPreset
 import com.filmax.core.domain.playback.VoiceKey
+import com.filmax.core.domain.tuning.PerformanceTuning
 import com.filmax.core.domain.user.UserRepository
 import com.filmax.core.domain.watching.WatchingRepository
 import com.filmax.core.domain.watching.model.isFinishedByPosition
@@ -67,7 +69,22 @@ class PlayerScreenModel(
         .setSeekForwardIncrementMs(SEEK_INCREMENT_MS)
         .apply {
             if (cacheEnabled) {
-                setMediaSourceFactory(videoCache.playerMediaSourceFactory { currentStreamId })
+                setLoadControl(
+                    DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(
+                            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                            DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                            PerformanceTuning.VideoCache.START_BUFFER_MS,
+                            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                        )
+                        .build(),
+                )
+                setMediaSourceFactory(
+                    videoCache.playerMediaSourceFactory(
+                        streamId = { currentStreamId },
+                        cachedStart = { handoffActive },
+                    ),
+                )
             }
         }
         .build()
@@ -104,6 +121,7 @@ class PlayerScreenModel(
 
     val cachedPositionMs: StateFlow<Long> get() = videoCache.downloadStatus.cachedUntilMs
 
+    @Volatile
     private var handoffActive = false
 
     private var restartPositionMs: Long? = null
@@ -138,7 +156,7 @@ class PlayerScreenModel(
                 if (handoffActive) {
                     handoffActive = false
                     restartPositionMs = player.currentPosition.takeIf { it > 0 }
-                    loadAndPlay()
+                    loadAndPlay(fresh = true)
                 } else if (!playNextStreamVariant()) {
                     screenModelScope { showError(AppError.Playback) }
                 }
@@ -193,7 +211,7 @@ class PlayerScreenModel(
         loadAndPlay()
     }
 
-    private fun loadAndPlay() {
+    private fun loadAndPlay(fresh: Boolean = false) {
         screenModelScope { _ ->
             val settings = playbackSettings.settings.first()
             globalPreset = settings.preset
@@ -209,6 +227,13 @@ class PlayerScreenModel(
                 startPlayback(handoff.item, settings, handoff)
                 return@screenModelScope
             }
+            cacheWarmUp?.await()
+            val cached = if (cacheEnabled && !fresh) cachedStart(settings) else null
+            if (cached != null) {
+                startPlayback(cached.item, settings, cached)
+                refreshItem()
+                return@screenModelScope
+            }
             when (val result = catalog.getItemDetails(route.itemId, forceRefresh = true)) {
                 is RequestResult.Success -> {
                     cacheWarmUp?.await()
@@ -220,6 +245,33 @@ class PlayerScreenModel(
                     showError(result)
                 }
             }
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private suspend fun cachedStart(settings: PlaybackSettings): StreamHandoff? {
+        val item = catalog.getCachedItemDetails(route.itemId) ?: return null
+        val track = item.tracklist.firstOrNull { it.matchesRoute(route) } ?: return null
+        val quality = track.streamQualities().preferred(settings.quality) ?: return null
+        val store = videoCache.storeOrNull() ?: return null
+        val ref = TrackRef(route.itemId, track.seasonNumber, track.number)
+        val url = quality.urls.withIndex()
+            .firstOrNull { (index, _) -> store.hasCachedStart(streamId(ref, quality.label, index)) }
+            ?.value
+            ?: return null
+        return StreamHandoff(item = item, url = url, qualityLabel = quality.label)
+    }
+
+    private suspend fun refreshItem() {
+        val fresh = (catalog.getItemDetails(route.itemId, forceRefresh = true) as? RequestResult.Success)?.data
+        val index = fresh?.tracklist?.indexOfFirst { it.matchesRoute(route) } ?: -1
+        if (fresh == null || index < 0) return
+        updateState {
+            it.copy(
+                item = fresh,
+                previousTrack = fresh.tracklist.getOrNull(index - 1),
+                nextTrack = fresh.tracklist.getOrNull(index + 1),
+            )
         }
     }
 
@@ -250,13 +302,11 @@ class PlayerScreenModel(
         if (initial != null && url != null) {
             streamVariantIndex = initial.urls.indexOf(url).coerceAtLeast(0)
             reportPlaybackStart(initial, url)
-            player.setMediaItem(buildMediaItem(initial, url))
-            player.prepare()
-            applyAudioPreference()
-            (restartPositionMs ?: (route.resumePositionSeconds * MILLIS_IN_SECOND))
-                .takeIf { it > 0 }
-                ?.let(player::seekTo)
+            val startMs = (restartPositionMs ?: (route.resumePositionSeconds * MILLIS_IN_SECOND)).takeIf { it > 0 }
             restartPositionMs = null
+            applyAudioPreference()
+            player.setMediaItem(buildMediaItem(initial, url), startMs ?: C.TIME_UNSET)
+            player.prepare()
             player.playWhenReady = true
         }
     }
@@ -406,7 +456,7 @@ class PlayerScreenModel(
             streamId(TrackRef(route.itemId, track.seasonNumber, track.number), quality.label, quality.urls.indexOf(url))
         }
         currentStreamId = stream
-        if (cacheEnabled && stream != null) videoCache.bindProgressive(url, stream)
+        if (cacheEnabled && stream != null) videoCache.bindStream(url, stream)
         return MediaItem.Builder()
             .setUri(url)
             .build()
@@ -471,6 +521,7 @@ class PlayerScreenModel(
         screenModelScope {
             watching.markWatched(item.id, track.seasonNumber, track.number)
             catalog.invalidateItemCache(item.id)
+            catalog.getItemDetails(item.id, forceRefresh = true, isBackground = true)
             DataInvalidation.markDirty(DataDomain.WATCHING)
         }
     }

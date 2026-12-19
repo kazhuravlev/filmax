@@ -85,7 +85,7 @@ internal class NextEpisodePrefetcher(
         downloader: StreamDownloader,
     ): DownloadPlan {
         if (!uri.isHlsManifest()) return DownloadPlan.Progressive(stream, uri)
-        return when (val playlist = downloader.loadPlaylist(uri)) {
+        return when (val playlist = downloader.loadFreshMaster(stream, uri)) {
             is HlsMultivariantPlaylist -> {
                 val variant = playlist.variants.maxByOrNull { it.format.bitrate }
                 val audio = playlist.audioRendition(variant?.audioGroupId, track.audios, tracks)

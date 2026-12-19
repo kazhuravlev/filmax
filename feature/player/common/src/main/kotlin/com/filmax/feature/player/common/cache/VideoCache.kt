@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -14,12 +15,14 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.filmax.core.domain.cache.VideoCacheRepository
 import com.filmax.core.domain.cache.VideoCacheStats
@@ -68,17 +71,23 @@ class VideoCache(
 
     internal fun storeOrNull(): VideoCacheStore? = store
 
-    internal suspend fun warmUp() {
+    override suspend fun warmUp() {
         withContext(io) { store }
     }
 
     private val keys = StableCacheKeys()
 
-    internal fun playerMediaSourceFactory(streamId: () -> String?): MediaSource.Factory {
-        val dataSources = DataSource.Factory { store?.playerDataSource() ?: upstream.createDataSource() }
+    internal fun playerMediaSourceFactory(streamId: () -> String?, cachedStart: () -> Boolean): MediaSource.Factory {
+        val dataSources = DataSource.Factory {
+            store?.manifestAwareDataSource(cachedStart) ?: upstream.createDataSource()
+        }
+        val errors = FailFastOnCachedStart(cachedStart)
         val hls = HlsMediaSource.Factory(dataSources)
             .setPlaylistParserFactory(KeyRegisteringParserFactory(keys, streamId))
-        val other = DefaultMediaSourceFactory(context).setDataSourceFactory(dataSources)
+            .setLoadErrorHandlingPolicy(errors)
+        val other = DefaultMediaSourceFactory(context)
+            .setDataSourceFactory(dataSources)
+            .setLoadErrorHandlingPolicy(errors)
         return object : MediaSource.Factory {
             override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider): MediaSource.Factory {
                 hls.setDrmSessionManagerProvider(provider)
@@ -101,7 +110,8 @@ class VideoCache(
         }
     }
 
-    internal fun bindProgressive(url: String, streamId: String) = keys.bind(url, streamId)
+    internal fun bindStream(url: String, streamId: String) =
+        keys.bind(url, if (Uri.parse(url).isHlsManifest()) manifestKey(streamId) else streamId)
 
     internal fun offerHandoff(ref: TrackRef, handoff: StreamHandoff) {
         handoffs[ref] = handoff
@@ -195,20 +205,37 @@ internal class VideoCacheStore(
         .setUpstreamDataSourceFactory(upstream)
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-    fun playerDataSource(): DataSource =
-        ManifestBypassDataSource(cached = cacheFactory.createDataSource(), direct = upstream.createDataSource())
+    fun manifestAwareDataSource(preferCachedManifests: () -> Boolean): DataSource = ManifestAwareDataSource(
+        cached = cacheFactory.createDataSource(),
+        direct = upstream.createDataSource(),
+        store = this,
+        preferCachedManifests = preferCachedManifests,
+    )
 
     fun downloadDataSource(): CacheDataSource = cacheFactory.createDataSourceForDownloading()
 
-    fun manifestDataSource(): DataSource = upstream.createDataSource()
+    fun isFullyCached(key: String): Boolean {
+        val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
+        return length != C.LENGTH_UNSET.toLong() && cache.isCached(key, 0, length)
+    }
+
+    fun hasCachedStart(streamId: String): Boolean =
+        isFullyCached(manifestKey(streamId)) || cache.getCachedLength(streamId, 0, C.LENGTH_UNSET.toLong()) > 0
 
     fun lowOnDisk(): Boolean =
         cache.cacheSpace < limitBytes && volume.usableSpace < PerformanceTuning.VideoCache.LOW_DISK_BYTES
 }
 
-private class ManifestBypassDataSource(
+private class FailFastOnCachedStart(private val cachedStart: () -> Boolean) : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+        if (cachedStart()) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
+}
+
+private class ManifestAwareDataSource(
     private val cached: DataSource,
     private val direct: DataSource,
+    private val store: VideoCacheStore,
+    private val preferCachedManifests: () -> Boolean,
 ) : DataSource {
     private var active: DataSource? = null
 
@@ -218,9 +245,15 @@ private class ManifestBypassDataSource(
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        val source = if (dataSpec.uri.isHlsManifest()) direct else cached
+        val source = if (dataSpec.uri.isHlsManifest()) manifestSource(dataSpec.uri) else cached
         active = source
         return source.open(dataSpec)
+    }
+
+    private fun manifestSource(uri: Uri): DataSource {
+        val key = store.keys.boundKey(uri) ?: return direct
+        if (!(preferCachedManifests() && store.isFullyCached(key))) store.cache.removeResource(key)
+        return cached
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =

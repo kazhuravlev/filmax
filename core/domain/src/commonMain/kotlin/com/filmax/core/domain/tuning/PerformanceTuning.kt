@@ -62,6 +62,8 @@ object PerformanceTuning {
 
         const val HANDOFF_TTL_MS = 60L * 60 * 1000
 
+        const val START_BUFFER_MS = 500
+
         const val BUFFERING_POLL_MS = 500L
 
         const val MAX_SEGMENT_FAILURES = 5

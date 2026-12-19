@@ -75,10 +75,21 @@ internal class StreamDownloader(
     private val store: VideoCacheStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    fun loadPlaylist(uri: Uri): HlsPlaylist =
-        ParsingLoadable.load(store.manifestDataSource(), HlsPlaylistParser(), uri, C.DATA_TYPE_MANIFEST)
+    private fun loadPlaylist(uri: Uri, cachedManifests: Boolean): HlsPlaylist = ParsingLoadable.load(
+        store.manifestAwareDataSource { cachedManifests },
+        HlsPlaylistParser(),
+        uri,
+        C.DATA_TYPE_MANIFEST,
+    )
 
-    fun segments(plan: DownloadPlan): List<CacheSegment> = when (plan) {
+    fun loadFreshMaster(streamId: String, uri: Uri): HlsPlaylist {
+        store.keys.bind(uri.toString(), manifestKey(streamId))
+        return loadPlaylist(uri, cachedManifests = false).also { playlist ->
+            if (playlist is HlsMultivariantPlaylist) store.keys.bindManifests(streamId, playlist)
+        }
+    }
+
+    fun segments(plan: DownloadPlan, cachedManifests: Boolean = true): List<CacheSegment> = when (plan) {
         is DownloadPlan.Progressive -> {
             store.keys.bind(plan.uri.toString(), plan.streamId)
             listOf(CacheSegment(DataSpec(plan.uri), 0L, Long.MAX_VALUE))
@@ -86,7 +97,7 @@ internal class StreamDownloader(
         is DownloadPlan.Hls ->
             plan.playlists
                 .flatMap { entry ->
-                    val playlist = loadPlaylist(entry.uri) as? HlsMediaPlaylist
+                    val playlist = loadPlaylist(entry.uri, cachedManifests) as? HlsMediaPlaylist
                     playlist?.let { store.keys.register(plan.streamId, entry.role, it) }
                     playlist?.cacheSegments().orEmpty()
                 }
@@ -98,7 +109,7 @@ internal class StreamDownloader(
             store.keys.bind(plan.uri.toString(), plan.streamId)
             listOf(CacheSegment(DataSpec.Builder().setUri(plan.uri).setLength(headBytes).build(), 0L, headUs))
         }
-        is DownloadPlan.Hls -> segments(plan).filter { it.startUs < headUs }
+        is DownloadPlan.Hls -> segments(plan, cachedManifests = false).filter { it.startUs < headUs }
     }
 
     fun isCached(segment: CacheSegment): Boolean {

@@ -27,6 +27,8 @@ val appModule = module {
             catalog = get(),
             libraryCache = get(LIBRARY_SNAPSHOT_CACHE),
             catalogCache = get(CATALOG_SNAPSHOT_CACHE),
+            playbackSettings = get(),
+            videoCache = get(),
         )
     }
 }

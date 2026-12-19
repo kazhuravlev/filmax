@@ -274,7 +274,10 @@ section current when you learn something new about the backend or the platform.
   collapses concurrent requests for one id into one network call.
 - Video cache (`feature:player:common/cache`): one `SimpleCache` in `cacheDir/video` (system-clearable),
   LRU limit computed once per process as free space + existing cache − 1 GB; below 256 MB the cache is
-  off and the player streams directly. `.m3u8` manifests always bypass the cache. CDN segment URLs are
+  off and the player streams directly. `.m3u8` manifests are cached under `…/m` keys: a normal start refetches
+  and overwrites them, a cached start (in-memory `StreamHandoff`, or cached title + cached master manifest)
+  reads them from disk, skips `items/{id}`, and on any load error falls back to a fresh load without retries.
+  CDN segment URLs are
   signed, so cache keys never use the URL: `StableCacheKeys` maps each segment URL to
   `item/season/number/quality/urlIndex/role/u{n}` (role = variant/audio index in the master playlist),
   filled by the player's playlist parser and by the downloader. With `PlaybackSettings.videoPrefetch` on, `PlaybackPrefetcher` downloads the playing

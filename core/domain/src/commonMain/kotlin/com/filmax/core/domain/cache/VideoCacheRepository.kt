@@ -26,6 +26,8 @@ interface VideoCacheRepository {
 
     val downloads: StateFlow<VideoDownloadStatus>
 
+    suspend fun warmUp()
+
     suspend fun refreshStats()
 
     suspend fun clear()
