@@ -1,3 +1,5 @@
 package com.filmax.core.network
 
-internal expect val isDebugBuild: Boolean
+import org.koin.core.scope.Scope
+
+internal expect fun Scope.isDebugBuild(): Boolean

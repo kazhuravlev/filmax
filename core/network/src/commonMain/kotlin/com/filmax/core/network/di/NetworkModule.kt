@@ -28,7 +28,7 @@ val networkModule = module {
             engine = get(),
             tokenStorage = get(),
             hostRepository = get(),
-            enableLogging = isDebugBuild,
+            enableLogging = isDebugBuild(),
         )
     }
 }

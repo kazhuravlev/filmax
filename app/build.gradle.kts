@@ -1,9 +1,9 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
     id("filmax.detekt")
@@ -76,7 +76,7 @@ fun gitCommitCount(): Int =
 
 android {
     namespace   = "com.filmax.app"
-    compileSdk  = 35
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "com.filmax.app"
@@ -138,7 +138,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = JvmTarget.JVM_17.target }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -151,6 +150,10 @@ android {
 
 dependencies {
     implementation(project(":core:network"))
+    // :core:network compiles against Chucker; the variant-specific artifact is chosen here.
+    debugImplementation(libs.chucker)
+    releaseImplementation(libs.chucker.no.op)
+    "demoImplementation"(libs.chucker.no.op)
     implementation(project(":core:domain"))
     implementation(project(":core:tv-designsystem"))
     implementation(project(":core:ui"))
@@ -203,4 +206,8 @@ dependencies {
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.android)
     implementation(libs.koin.androidx.compose)
+}
+
+extensions.configure<KotlinAndroidProjectExtension> {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }

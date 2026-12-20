@@ -3,11 +3,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "com.filmax.core.network"
-    buildFeatures { buildConfig = true }
-}
-
 kotlin {
     val koinBom = project.dependencies.platform(libs.koin.bom)
     sourceSets {
@@ -28,14 +23,13 @@ kotlin {
 
             api(koinBom)
             api(libs.koin.android)
+
+            // The KMP Android library has a single variant: the app picks the real
+            // Chucker (debug) or the no-op artifact (release/demo) at runtime.
+            compileOnly(libs.chucker)
         }
         appleMain.dependencies {
             api(libs.ktor.client.darwin)
         }
     }
-}
-
-dependencies {
-    "debugImplementation"(libs.chucker)
-    "releaseImplementation"(libs.chucker.no.op)
 }

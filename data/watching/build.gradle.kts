@@ -3,10 +3,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "com.filmax.data.watching"
-}
-
 kotlin {
     val koinBom = project.dependencies.platform(libs.koin.bom)
     sourceSets {
@@ -17,7 +13,7 @@ kotlin {
             implementation(koinBom)
             implementation(libs.koin.core)
         }
-        androidUnitTest.dependencies {
+        getByName("androidHostTest").dependencies {
             implementation(kotlin("test-junit"))
             implementation(libs.ktor.client.mock)
         }

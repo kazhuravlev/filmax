@@ -3,10 +3,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "com.filmax.data.auth"
-}
-
 kotlin {
     val koinBom = project.dependencies.platform(libs.koin.bom)
     sourceSets {
