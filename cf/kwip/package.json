@@ -8,6 +8,6 @@
     "deploy": "wrangler deploy --config wrangler.toml"
   },
   "devDependencies": {
-    "wrangler": "^4.29.0"
+    "wrangler": "^4.176.0"
   }
 }
