@@ -23,12 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Audiotrack
-import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
@@ -78,17 +76,11 @@ internal enum class Ui2Zone { Scrubber, Controls }
 internal sealed interface Ui2Control {
     data object PlayPause : Ui2Control
 
-    data object Rewind : Ui2Control
-
-    data object Forward : Ui2Control
-
     data class Action(val action: SettingsAction) : Ui2Control
 }
 
 internal fun ui2Controls(menu: PlayerActions): List<Ui2Control> = buildList {
     add(Ui2Control.PlayPause)
-    add(Ui2Control.Rewind)
-    add(Ui2Control.Forward)
     UI2_ACTION_ORDER.forEach { action ->
         if (action in menu.items && menu.isEnabled(action)) add(Ui2Control.Action(action))
     }
@@ -178,8 +170,6 @@ internal class Ui2PlayerUiState(player: Player) : BasePlayerUiState(player) {
     fun activate(control: Ui2Control, menu: PlayerActions) {
         when (control) {
             Ui2Control.PlayPause -> togglePlay()
-            Ui2Control.Rewind -> seekBy(-SKIP_STEP_MS)
-            Ui2Control.Forward -> seekBy(SKIP_STEP_MS)
             is Ui2Control.Action -> activateAction(control.action, menu)
         }
         touch()
@@ -387,6 +377,7 @@ private fun Ui2Track(
 private fun Ui2ControlsRow(ui: Ui2PlayerUiState, menu: PlayerActions, modifier: Modifier = Modifier) {
     val controls = ui2Controls(menu)
     val focusedIndex = ui.controlCursor.coerceIn(0, controls.lastIndex.coerceAtLeast(0))
+    val lastLeading = controls.indexOfLast { it.isLeading() }
     Row(
         modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
@@ -399,7 +390,7 @@ private fun Ui2ControlsRow(ui: Ui2PlayerUiState, menu: PlayerActions, modifier: 
                 caption = control.caption(menu),
                 focused = ui.zone == Ui2Zone.Controls && index == focusedIndex,
             )
-            if (control == Ui2Control.Forward) Spacer(Modifier.weight(1f))
+            if (index == lastLeading) Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -445,10 +436,13 @@ private fun Ui2Button(icon: ImageVector, contentDescription: String, focused: Bo
     }
 }
 
+private fun Ui2Control.isLeading(): Boolean = when (this) {
+    Ui2Control.PlayPause -> true
+    is Ui2Control.Action -> action == SettingsAction.NextEpisode || action == SettingsAction.Episodes
+}
+
 private fun Ui2Control.icon(isPlaying: Boolean): ImageVector = when (this) {
     Ui2Control.PlayPause -> if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow
-    Ui2Control.Rewind -> Icons.Filled.Replay10
-    Ui2Control.Forward -> Icons.Filled.Forward10
     is Ui2Control.Action -> when (action) {
         SettingsAction.NextEpisode -> Icons.Filled.SkipNext
         SettingsAction.Episodes -> Icons.AutoMirrored.Filled.ViewList
@@ -463,8 +457,6 @@ private fun Ui2Control.icon(isPlaying: Boolean): ImageVector = when (this) {
 
 private fun Ui2Control.label(menu: PlayerActions, isPlaying: Boolean): String = when (this) {
     Ui2Control.PlayPause -> if (isPlaying) "Пауза" else "Смотреть"
-    Ui2Control.Rewind -> "Назад 10 с"
-    Ui2Control.Forward -> "Вперёд 10 с"
     is Ui2Control.Action -> {
         val value = menu.selected(action)?.label
         if (value.isNullOrBlank()) action.label else "${action.label} · $value"
@@ -472,7 +464,7 @@ private fun Ui2Control.label(menu: PlayerActions, isPlaying: Boolean): String = 
 }
 
 private fun Ui2Control.caption(menu: PlayerActions): String? = when (this) {
-    Ui2Control.PlayPause, Ui2Control.Rewind, Ui2Control.Forward -> null
+    Ui2Control.PlayPause -> null
     is Ui2Control.Action -> when (action) {
         SettingsAction.Audio, SettingsAction.Subtitle, SettingsAction.Quality, SettingsAction.Speed ->
             menu.selected(action)?.shortValue ?: NO_VALUE_CAPTION
