@@ -3,7 +3,9 @@ package com.filmax.core.ui.cache
 import android.content.Context
 import coil3.disk.DiskCache
 import io.mockk.mockk
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okio.FileSystem
 import okio.Path
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -17,7 +19,10 @@ class ImageCacheRepositoryImplTest {
         val diskCache = FakeDiskCache(size = 42_000_000L, maxSize = 250_000_000L)
         val repository = ImageCacheRepositoryImpl(context, diskCacheProvider = { diskCache })
 
-        val stats = repository.stats.value
+        // The initial stats are read asynchronously on Dispatchers.IO.
+        val stats = runBlocking {
+            withTimeout(STATS_TIMEOUT_MS) { repository.stats.first { it.sizeBytes != 0L } }
+        }
 
         assertEquals(42_000_000L, stats.sizeBytes)
         assertEquals(250_000_000L, stats.maxSizeBytes)
@@ -57,5 +62,9 @@ class ImageCacheRepositoryImplTest {
         override fun remove(key: String): Boolean = error("not used by ImageCacheRepositoryImpl")
         override fun clear() = error("not used by ImageCacheRepositoryImpl")
         override fun shutdown() = Unit
+    }
+
+    private companion object {
+        const val STATS_TIMEOUT_MS = 5_000L
     }
 }
